@@ -21,6 +21,7 @@ const ITEMS = {
     settings: { label: '設定', Icon: Settings },
 } as const;
 const metrics = LAYOUT_TOKENS.navigation;
+const MAX_LABEL_FONT_SCALE = 1.6;
 
 export function QuestTabBar({ state, emitter, navigateToTab, insets }: TabBarProps) {
     const { palette } = usePalette();
@@ -60,7 +61,8 @@ export function QuestTabBar({ state, emitter, navigateToTab, insets }: TabBarPro
                                 {locked && <LockKeyhole size={metrics.lockSize} color={color} style={styles.lock} />}
                                 {badge && <View style={[styles.badge, { backgroundColor: palette.text.danger }]}><Text allowFontScaling={false} style={styles.badgeText}>{badge}</Text></View>}
                             </View>
-                            <Text style={[styles.label, { color }]}>{item.label}</Text>
+                            <Text numberOfLines={1} maxFontSizeMultiplier={MAX_LABEL_FONT_SCALE} adjustsFontSizeToFit
+                                style={[styles.label, { color }]}>{item.label}</Text>
                         </Pressable>
                     );
                 })}
@@ -70,7 +72,7 @@ export function QuestTabBar({ state, emitter, navigateToTab, insets }: TabBarPro
 }
 
 const styles = StyleSheet.create({
-    // Let the tallest native text layout size the row, and stretch every hit target to that height.
+    // The labels can grow within one line. Stretch every hit target to the tallest item.
     row: {
         flexDirection: 'row', alignItems: 'stretch', minHeight: metrics.height,
         paddingHorizontal: metrics.horizontal, width: '100%', maxWidth: LAYOUT_TOKENS.page.maxWidth, alignSelf: 'center',
