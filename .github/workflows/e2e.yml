@@ -33,11 +33,18 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Run end-to-end tests
         run: npm run e2e
 
       - name: Check Web security headers in Firefox and WebKit
-        run: npm run e2e:security
+        run: |
+          # The matching official image already includes both browsers and their system dependencies.
+          playwright_version="$(node -p "require('@playwright/test/package.json').version")"
+          docker run --rm --init --user "$(id -u):$(id -g)" \
+            --volume "$GITHUB_WORKSPACE:/work" --workdir /work \
+            --volume "$(command -v node):/usr/local/bin/node:ro" --env CI=true \
+            --env XDG_CONFIG_HOME=/tmp/lifequest-browser-config --env XDG_CACHE_HOME=/tmp/lifequest-browser-cache \
+            "mcr.microsoft.com/playwright:v${playwright_version}-noble" npm run e2e:security
