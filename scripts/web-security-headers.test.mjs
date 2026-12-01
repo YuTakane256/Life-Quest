@@ -65,7 +65,7 @@ describe('deployment header check', () => {
             expect(new Headers(options.headers).has('Cookie')).toBe(false);
             const headers = new Headers({
                 ...WEB_RESPONSE_SECURITY_HEADERS,
-                'Content-Type': 'text/html; charset=utf-8',
+                'Content-Type': 'text/html; charset="utf-8"; profile="example,fixture"',
                 'Content-Security-Policy': "default-src 'self', script-src 'self'; frame-ancestors 'none'",
             });
             if (url.pathname === '/settings') {
@@ -88,6 +88,7 @@ describe('deployment header check', () => {
         ["frame-ancestors 'self'; frame-ancestors 'none'", 'text/html'],
         ["frame-ancestors\u00a0'none'", 'text/html'],
         ["frame-ancestors 'none'", 'application/json'],
+        ["frame-ancestors 'none'", 'text/html; charset=utf-8, application/json'],
     ])('rejects an ineffective CSP directive or a non-HTML response', async (csp, contentType) => {
         const fetchPage = vi.fn(async () => new Response(null, {
             headers: { ...WEB_RESPONSE_SECURITY_HEADERS, 'Content-Security-Policy': csp, 'Content-Type': contentType },

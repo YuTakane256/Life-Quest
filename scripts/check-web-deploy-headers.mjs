@@ -26,6 +26,11 @@ function hasFrameAncestorsPolicy(value, expected) {
     });
 }
 
+function isSingleHtmlContentType(value) {
+    // Reject combined Content-Type fields while allowing commas in quoted parameters.
+    return /^text\/html(?:[ \t]*;(?:[^",]|"(?:[^"\\]|\\.)*")*)?$/i.test(value ?? '');
+}
+
 export async function runWebHeaderCheck(args, { fetchPage = globalThis.fetch, write = console.log } = {}) {
     if (args.length === 1 && args[0] === '--help') {
         write(usage);
@@ -54,7 +59,7 @@ export async function runWebHeaderCheck(args, { fetchPage = globalThis.fetch, wr
         }
         // The response body may be large or contain private information. Only check headers.
         await response.body?.cancel().catch(() => {});
-        if (response.status !== 200 || !/^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+        if (response.status !== 200 || !isSingleHtmlContentType(response.headers.get('content-type'))) {
             failed = true;
             write(path + ' HTTP ' + response.status + ' — HTMLの200応答が必要です');
             continue;
