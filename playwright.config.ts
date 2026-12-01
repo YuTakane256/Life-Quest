@@ -1,6 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const isWebParityRun = process.env.RUN_WEB_PARITY === '1';
+const isWebSecurityRun = process.env.RUN_WEB_SECURITY === '1';
+const baseURL = isWebSecurityRun ? 'https://127.0.0.1:4174' : 'http://127.0.0.1:4174';
 
 export default defineConfig({
     testDir: './e2e',
@@ -10,11 +12,23 @@ export default defineConfig({
     workers: process.env.CI ? 1 : undefined,
     reporter: process.env.CI ? 'line' : 'html',
     use: {
-        baseURL: 'http://127.0.0.1:4174',
+        baseURL,
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
     },
     projects: [
+        ...(isWebSecurityRun ? [
+            {
+                name: 'security-firefox',
+                use: { ...devices['Desktop Firefox'], ignoreHTTPSErrors: true },
+                testMatch: /security-headers\.spec\.ts$/,
+            },
+            {
+                name: 'security-webkit',
+                use: { ...devices['Desktop Safari'], ignoreHTTPSErrors: true },
+                testMatch: /security-headers\.spec\.ts$/,
+            },
+        ] : []),
         {
             name: 'desktop-chromium',
             use: { ...devices['Desktop Chrome'] },
@@ -63,14 +77,17 @@ export default defineConfig({
         },
     ],
     webServer: {
-        command: 'npm run dev -- --host 127.0.0.1 --port 4174',
-        // Parity captures must always render the logged-out local experience,
+        command: isWebSecurityRun
+            ? 'node scripts/serve-web-security-test.mjs'
+            : 'npm run dev -- --host 127.0.0.1 --port 4174',
+        // Parity captures and security checks use the logged-out local experience,
         // regardless of credentials in a developer's shell or .env files.
-        env: isWebParityRun
+        env: isWebParityRun || isWebSecurityRun
             ? { VITE_SUPABASE_URL: '', VITE_SUPABASE_ANON_KEY: '' }
             : undefined,
-        url: 'http://127.0.0.1:4174/tasks',
-        reuseExistingServer: !process.env.CI && !isWebParityRun,
+        url: new URL('/tasks', baseURL).href,
+        ignoreHTTPSErrors: isWebSecurityRun,
+        reuseExistingServer: !process.env.CI && !isWebParityRun && !isWebSecurityRun,
         timeout: 120_000,
         stdout: 'ignore',
         stderr: 'pipe',

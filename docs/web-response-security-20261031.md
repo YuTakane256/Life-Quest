@@ -66,7 +66,23 @@ CSPの `frame-ancestors` 部分は[仕様](https://w3c.github.io/webappsec-csp/#
 
 公開前には実URLのタスク・設定等のSPAルート、アセット、再読込/Service Workerからの応答も含め、
 ヘッダーと通常操作・iframe拒否を確認する。ホスト側の既存CSPやヘッダーも合わせて確認する。
-今回の実ブラウザ確認はChromiumで、Safari/Firefox・本番CDNでの合格ではない。ブラウザによってPermissions-Policyの対応範囲も異なる。
+## Firefox・WebKitでの回帰確認
+
+通常のChromium回帰に加え、CIはFirefoxとWebKitでタスク画面の表示、タスク・設定ルートのHTTPヘッダー、
+別オリジンからの埋め込み拒否を確認します。CIの追加テストはPlaywrightの公式イメージで実行します。
+埋め込み確認では実際の設定画面を読み込み、
+CSPの有無で結果が変わることを確かめます。
+カメラ・マイク・位置情報などのブラウザーAPIでの確認は、引き続きChromiumで行います。
+
+ローカルではOpenSSLとPlaywrightのFirefox・WebKitを用意して実行します。
+
+```sh
+npx playwright install firefox webkit
+npm run e2e:security
+```
+
+このテストはHTTPSで起動し、ローカルテスト用の自己署名証明書を使います。
+PlaywrightのWebKitでの成功に加え、実際のSafariや配信先での動作は別途確認します。
 
 依存のHigh 6件・Low等の警告は今回の変更では減っていない。管理者MFA・Supabase実設定・監視/復旧等も#871の残項目。
 通常CI成功を安全性全体の認定とはせず、計画④を継続する。
