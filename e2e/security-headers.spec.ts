@@ -15,46 +15,57 @@ test('security headers cover app navigation and deep links', async ({ page, requ
     }
     await page.goto('/tasks');
     await expect(page.locator('#root')).not.toBeEmpty();
-    const features = await page.evaluate(() => {
-        const policy = (document as Document & {
-            featurePolicy?: { allowsFeature: (name: string) => boolean };
-        }).featurePolicy;
-        return {
-            camera: policy?.allowsFeature('camera'),
-            microphone: policy?.allowsFeature('microphone'),
-            geolocation: policy?.allowsFeature('geolocation'),
-            clipboardWrite: policy?.allowsFeature('clipboard-write'),
-        };
-    });
-    expect(features).toEqual({ camera: false, microphone: false, geolocation: false, clipboardWrite: true });
 });
 
-test('the browser refuses embedding from an untrusted parent', async ({ page, baseURL }) => {
-    const errors: string[] = [];
-    page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+test.describe('Chromium Permissions-Policy API', () => {
+    test.skip(({ browserName }) => browserName !== 'chromium', 'This test uses the Chromium featurePolicy API.');
+
+    test('Chromium limits camera, microphone and location permissions on the app page', async ({ page }) => {
+        await page.goto('/tasks');
+        const features = await page.evaluate(() => {
+            const policy = (document as Document & {
+                featurePolicy?: { allowsFeature: (name: string) => boolean };
+            }).featurePolicy;
+            return {
+                camera: policy?.allowsFeature('camera'),
+                microphone: policy?.allowsFeature('microphone'),
+                geolocation: policy?.allowsFeature('geolocation'),
+                clipboardWrite: policy?.allowsFeature('clipboard-write'),
+            };
+        });
+        expect(features).toEqual({ camera: false, microphone: false, geolocation: false, clipboardWrite: true });
+    });
+});
+
+test('the app CSP refuses embedding from another origin', async ({ page, baseURL }) => {
     const target = new URL('/settings', baseURL).href;
-    // Use a real second loopback origin. A synthetic public origin could be
-    // stopped by Private Network Access before the app's CSP is evaluated.
+    // A second loopback port creates a separate origin without relying on Private Network Access.
     const parent = createServer((_req, response) => {
         response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
         response.end(`<!doctype html><html><body><iframe id="target" src="${target}"></iframe></body></html>`);
     });
     await new Promise<void>((resolve) => parent.listen(0, '127.0.0.1', resolve));
     try {
-        // Negative control proves this harness allows an unprotected page.
-        await page.route(target, (route) => route.fulfill({
-            contentType: 'text/html', headers: { 'Cache-Control': 'no-store' },
-            body: '<!doctype html><div id="root">Embedding control</div>',
-        }));
+        let protectFrame = false;
+        const deliveredPolicies: Array<string | undefined> = [];
+        await page.route(target, async (route) => {
+            const appResponse = await route.fetch();
+            const headers = appResponse.headers();
+            // Exercise the CSP on the real app HTML independently of the X-Frame-Options fallback.
+            delete headers['x-frame-options'];
+            if (!protectFrame) delete headers['content-security-policy'];
+            await route.fulfill({ response: appResponse, headers: { ...headers, 'cache-control': 'no-store' } });
+            deliveredPolicies.push(headers['content-security-policy']);
+        });
+
+        const embeddedApp = page.frameLocator('#target').locator('#root');
         await page.goto(`http://127.0.0.1:${(parent.address() as AddressInfo).port}/`);
-        await expect(page.frameLocator('#target').locator('#root')).toHaveText('Embedding control');
-        await page.unroute(target);
-        errors.length = 0;
+        await expect(embeddedApp).toHaveCount(1);
+
+        protectFrame = true;
         await page.reload();
-        await expect.poll(() => errors.some((message) =>
-            /frame-ancestors|X-Frame-Options/i.test(message) && /blocked|refused|violat/i.test(message)),
-        ).toBe(true);
-        await expect(page.frameLocator('#target').locator('#root')).toHaveCount(0);
+        await expect.poll(() => deliveredPolicies).toEqual([undefined, "frame-ancestors 'none'"]);
+        await expect(embeddedApp).toHaveCount(0);
     } finally {
         await new Promise<void>((resolve, reject) => parent.close((error) => error ? reject(error) : resolve()));
     }
