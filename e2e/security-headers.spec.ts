@@ -66,7 +66,10 @@ test('the app CSP refuses embedding from another origin', async ({ page, baseURL
         // Firefox may keep the blocked frame inaccessible to Playwright, so wait for the
         // browser's CSP diagnostic instead of querying the blocked document.
         await Promise.all([
-            page.waitForEvent('console', (message) => message.text().includes('frame-ancestors')),
+            page.waitForEvent('console', (message) => {
+                const text = message.text();
+                return /frame-ancestors/i.test(text) && /blocked|refused|violat/i.test(text);
+            }),
             page.reload(),
         ]);
         await expect.poll(() => deliveredPolicies).toEqual([undefined, "frame-ancestors 'none'"]);
