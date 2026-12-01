@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HabitDayActivity } from '@life-quest/core/stats';
 const mocks = vi.hoisted(() => ({
+    dimensions: { width: 402, fontScale: 1 },
     today: '2026-08-10', logs: { taskXpLog: {} as Record<string, number>, habitLog: {} as Record<string, HabitDayActivity>, hasHydrated: true },
     game: { character: { totalXp: 60 }, battle: { maxClearedStage: 0 }, battleProgress: { maxClearedStage: 0 }, equipment: [], hasHydrated: true },
     title: { activeTitle: null as string | null, setActiveTitle: vi.fn<(title: string | null) => void>() },
@@ -21,9 +22,9 @@ vi.mock('expo-router', () => ({ useFocusEffect: (setup: () => void | (() => void
     const focused = mocks.focused; useEffect(() => focused ? setup() : undefined, [focused, setup]);
 } }));
 vi.mock('react-native', () => {
-    type Props = { children?: ReactNode; testID?: string; accessibilityLabel?: string; accessibilityRole?: string; accessibilityValue?: { now: number; max: number; text: string }; accessibilityState?: { selected: boolean }; disabled?: boolean; onPress?: () => void; style?: unknown; visible?: boolean; numberOfLines?: number };
-    const View = ({ children, testID, accessibilityRole, accessibilityLabel, accessibilityValue }: Props) => createElement('div', { 'data-testid': testID, role: accessibilityRole, 'aria-label': accessibilityLabel, 'aria-valuenow': accessibilityValue?.now, 'aria-valuemax': accessibilityValue?.max, 'aria-valuetext': accessibilityValue?.text }, children);
-    return { View, ScrollView: View, StyleSheet: { create: <T,>(value: T) => value },
+    type Props = { children?: ReactNode; testID?: string; accessibilityLabel?: string; accessibilityRole?: string; accessibilityValue?: { now: number; max: number; text: string }; accessibilityState?: { selected: boolean }; disabled?: boolean; onPress?: () => void; style?: { flexDirection?: string }; visible?: boolean; numberOfLines?: number };
+    const View = ({ children, testID, accessibilityRole, accessibilityLabel, accessibilityValue, style }: Props) => createElement('div', { 'data-testid': testID, 'data-direction': style?.flexDirection, role: accessibilityRole, 'aria-label': accessibilityLabel, 'aria-valuenow': accessibilityValue?.now, 'aria-valuemax': accessibilityValue?.max, 'aria-valuetext': accessibilityValue?.text }, children);
+    return { View, ScrollView: View, useWindowDimensions: () => mocks.dimensions, StyleSheet: { create: <T,>(value: T) => value },
         Modal: ({ visible, children }: Props) => visible ? createElement('div', { role: 'dialog' }, children) : null,
         Text: (props: Props) => { if (typeof props.children === 'string') mocks.textProps.set(props.children, props); return createElement('span', { 'data-testid': props.testID }, props.children); },
         Pressable: ({ children, accessibilityLabel, onPress, disabled, style, accessibilityState }: Props) => {
@@ -43,6 +44,7 @@ const detail = () => host.querySelector('[aria-label="日別統計"], [data-test
 const weekly = () => host.querySelector('[aria-label="直近7日間のXP"], [data-testid="stats-weekly-card"]')!;
 const best = () => host.querySelector('[aria-label="自己ベスト記録"], [data-testid="stats-best-card"]')!;
 beforeEach(() => {
+    mocks.dimensions = { width: 402, fontScale: 1 };
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mocks.today = '2026-08-10'; mocks.focused = true; mocks.press.clear(); mocks.styles.clear();
     mocks.logs = { taskXpLog: { '2026-08-09': 20, '2026-08-10': 30, '2026-01-01': 999 }, habitLog: { '2026-08-10': { count: 2, allComplete: true } }, hasHydrated: true };
     mocks.game = { character: { totalXp: 60 }, battle: { maxClearedStage: 0 }, battleProgress: { maxClearedStage: 0 }, equipment: [], hasHydrated: true };
@@ -147,4 +149,23 @@ it('Nativeの一覧を閉じる/タブ離脱で選択せず戻り、操作領域
     render(true); press('統計の日付を選択'); press('日付選択を閉じる'); expect(detail()).toBe('2026-08-10: 30 XP');
     press('統計の日付を選択'); mocks.focused = false; render(true); expect(host.querySelector('[role="dialog"]')).toBeNull();
     const styles = mocks.styles.get('統計の日付を選択') as Record<string, unknown>; expect(styles.minHeight).toBe(44); expect(styles).not.toHaveProperty('height');
+});
+
+it.each([
+    [402, 1, 'row'],
+    [320, 1, 'column'],
+    [402, 2, 'column'],
+] as const)('Mobileの%s pt・文字倍率%sで集計と週間XPの内訳を読み取れる', (width, fontScale, direction) => {
+    mocks.dimensions = { width, fontScale };
+    mocks.logs.taskXpLog['2026-08-10'] = 1_234_567_890;
+    render(true);
+
+    const summaryLabel = [...host.querySelectorAll('span')].find((node) => node.textContent === '⚡ 合計XP');
+    expect(summaryLabel?.closest('[data-direction]')?.getAttribute('data-direction')).toBe(direction);
+    expect(summaryLabel?.parentElement?.textContent).toContain('1,234,567,910');
+
+    press('7日間の内訳');
+    const dayRow = host.querySelector('[data-testid="weekly-xp-2026-08-10"]');
+    expect(dayRow?.getAttribute('data-direction')).toBe(direction);
+    expect(dayRow?.textContent).toContain('2026-08-10（月）1,234,567,890 XP');
 });

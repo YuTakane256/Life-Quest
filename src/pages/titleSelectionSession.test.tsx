@@ -32,7 +32,7 @@ vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: 
 vi.mock('react-native', () => {
     type Props = { children?: ReactNode; accessibilityLabel?: string; accessibilityState?: { selected?: boolean }; disabled?: boolean; onPress?: () => void; visible?: boolean };
     const box = ({ children }: Props) => createElement('div', {}, children);
-    return { View: box, ScrollView: box, Text: ({ children }: Props) => createElement('span', {}, children), StyleSheet: { create: <T,>(value: T) => value },
+    return { View: box, ScrollView: box, useWindowDimensions: () => ({ width: 402, fontScale: 1 }), Text: ({ children }: Props) => createElement('span', {}, children), StyleSheet: { create: <T,>(value: T) => value },
         Modal: ({ visible, children }: Props) => visible ? createElement('div', { role: 'dialog' }, children) : null,
         Pressable: ({ children, accessibilityLabel, accessibilityState, disabled, onPress }: Props) => {
             if (accessibilityLabel && onPress) mocks.presses.set(accessibilityLabel, onPress);
