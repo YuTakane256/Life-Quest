@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LAYOUT_TOKENS, type ThemePalette } from '@life-quest/core/designTokens';
@@ -50,7 +50,9 @@ export default function StatsScreen() {
     const setActiveTitle = useMobileTitleStore((state) => state.setActiveTitle);
 
     const { palette } = usePalette();
-    const styles = useMemo(() => createStyles(palette), [palette]);
+    const { width, fontScale } = useWindowDimensions();
+    const compact = width < 360 || fontScale >= 1.5;
+    const styles = useMemo(() => createStyles(palette, compact), [palette, compact]);
     const heatmapColors = useMemo(() => getHeatmapColors(palette), [palette]);
 
     const today = useJstToday();
@@ -371,14 +373,14 @@ function AchievementRow({ achievement, styles }: { achievement: AchievementProgr
 
 type Styles = ReturnType<typeof createStyles>;
 
-function createStyles(palette: ThemePalette) {
+function createStyles(palette: ThemePalette, compact: boolean) {
     return StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: palette.bg.primary },
     scroll: { paddingBottom: 32 },
     content: { width: '100%', maxWidth: LAYOUT_TOKENS.page.maxWidth, alignSelf: 'center', paddingHorizontal: LAYOUT_TOKENS.page.horizontal, gap: 12 },
     title: { color: palette.text.primary, ...PAGE_HEADING, paddingTop: LAYOUT_TOKENS.page.top },
-    summaryRow: { flexDirection: 'row', gap: 12 },
-    summaryCard: { flex: 1, minWidth: 0, backgroundColor: palette.bg.card, borderColor: palette.border.default, borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
+    summaryRow: { flexDirection: compact ? 'column' : 'row', gap: 12 },
+    summaryCard: { flex: compact ? undefined : 1, minWidth: 0, backgroundColor: palette.bg.card, borderColor: palette.border.default, borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
     summaryLabel: { color: palette.text.muted, fontSize: 11, fontWeight: '700' },
     summaryValue: { color: palette.text.primary, fontSize: 20, fontWeight: '800' },
     card: { backgroundColor: palette.bg.card, borderColor: palette.border.default, borderWidth: 1, borderRadius: LAYOUT_TOKENS.card.radius, padding: LAYOUT_TOKENS.card.padding, gap: 8 },
@@ -406,7 +408,12 @@ function createStyles(palette: ThemePalette) {
     weeklyWeekday: { color: palette.text.muted, fontSize: 10 },
     weeklyValue: { color: palette.text.muted, fontSize: 9, maxWidth: '100%' },
     weeklyDetails: { gap: 8 },
-    weeklyDetailRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
+    weeklyDetailRow: {
+        flexDirection: compact ? 'column' : 'row',
+        flexWrap: compact ? 'nowrap' : 'wrap',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
     bestRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, backgroundColor: palette.bg.secondary, padding: 12, borderRadius: 8 },
     bestLabel: { flexDirection: 'row', flexShrink: 1, alignItems: 'center', gap: 8 },
     bestLabelText: { flexShrink: 1 },
