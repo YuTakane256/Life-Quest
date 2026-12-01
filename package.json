@@ -40,6 +40,7 @@
     "mobile:typecheck": "npm run typecheck --workspace @life-quest/mobile",
     "mobile:validate-release": "npm run validate:release-config --workspace @life-quest/mobile",
     "preview": "vite preview",
+    "web:check:headers": "node scripts/check-web-deploy-headers.mjs",
     "test": "vitest run",
     "test:core": "npm run test --workspace @life-quest/core",
     "test:integration": "vitest run supabase/integration",

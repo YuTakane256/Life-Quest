@@ -1,11 +1,12 @@
 // @vitest-environment node
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { build, createServer, preview, resolveConfig } from 'vite';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WEB_RESPONSE_SECURITY_HEADERS, staticSecurityHeaders, webSecurityHeadersPlugin } from './web-security-headers.ts';
+import { runWebHeaderCheck } from './check-web-deploy-headers.mjs';
 
 const fixture = mkdtempSync(join(tmpdir(), 'lifequest-web-headers-'));
 const servers = {};
@@ -45,4 +46,79 @@ it.each(['vite.config.ts', 'vite.staging.config.ts'])('%s wires both development
     const config = await resolveConfig({ configFile: fileURLToPath(new URL(`../${name}`, import.meta.url)), envDir: false, logLevel: 'silent' }, 'serve');
     expect(config.server.headers).toMatchObject(WEB_RESPONSE_SECURITY_HEADERS);
     expect(config.preview.headers).toMatchObject(WEB_RESPONSE_SECURITY_HEADERS);
+});
+
+describe('deployment header check', () => {
+    it('verifies the actual HTTP responses from a built preview, including both SPA routes', async () => {
+        const write = vi.fn();
+        const port = servers.preview.httpServer.address().port;
+        expect(await runWebHeaderCheck([`http://127.0.0.1:${port}`], { write })).toBe(0);
+        expect(write.mock.calls.flat().join('\n')).toMatch(/\/tasks.*OK/);
+        expect(write.mock.calls.flat().join('\n')).toMatch(/\/settings.*OK/);
+    });
+
+    it('accepts an additional CSP policy and flags missing or conflicting headers by route', async () => {
+        const secret = 'header-value-fixture';
+        const fetchPage = vi.fn(async (url, options) => {
+            expect(options).toMatchObject({ redirect: 'manual', credentials: 'omit', signal: expect.any(AbortSignal) });
+            expect(new Headers(options.headers).has('Authorization')).toBe(false);
+            expect(new Headers(options.headers).has('Cookie')).toBe(false);
+            const headers = new Headers({
+                ...WEB_RESPONSE_SECURITY_HEADERS,
+                'Content-Type': 'text/html; charset="utf-8"; profile="example,fixture"',
+                'Content-Security-Policy': "default-src 'self', script-src 'self'; frame-ancestors 'none'",
+            });
+            if (url.pathname === '/settings') {
+                headers.delete('Permissions-Policy');
+                headers.set('X-Frame-Options', secret);
+            }
+            return new Response('<html></html>', { headers });
+        });
+        const write = vi.fn();
+        expect(await runWebHeaderCheck(['https://deploy-fixture.test'], { fetchPage, write })).toBe(1);
+        expect(fetchPage.mock.calls.map(([url]) => url.pathname)).toEqual(['/', '/tasks', '/settings']);
+        const output = write.mock.calls.flat().join('\n');
+        expect(output).toContain('/tasks OK');
+        expect(output).toMatch(/\/settings.*Permissions-Policy/);
+        expect(output).toMatch(/\/settings.*X-Frame-Options/);
+        expect(output).not.toContain(secret);
+    });
+
+    it.each([
+        ["frame-ancestors 'self'; frame-ancestors 'none'", 'text/html'],
+        ["frame-ancestors\u00a0'none'", 'text/html'],
+        ["frame-ancestors 'none'", 'application/json'],
+        ["frame-ancestors 'none'", 'text/html; charset=utf-8, application/json'],
+    ])('rejects an ineffective CSP directive or a non-HTML response', async (csp, contentType) => {
+        const fetchPage = vi.fn(async () => new Response(null, {
+            headers: { ...WEB_RESPONSE_SECURITY_HEADERS, 'Content-Security-Policy': csp, 'Content-Type': contentType },
+        }));
+        expect(await runWebHeaderCheck(['https://deploy-fixture.test'], { fetchPage, write: vi.fn() })).toBe(1);
+    });
+
+    it('reports redirects and connection failures without printing destination URLs or errors', async () => {
+        const secret = 'diagnostic-fixture';
+        const fetchPage = vi.fn()
+            .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: `https://${secret}.test/` } }))
+            .mockRejectedValueOnce(new Error(secret))
+            .mockResolvedValueOnce(new Response(null, { status: 404 }));
+        const write = vi.fn();
+        expect(await runWebHeaderCheck(['https://deploy-fixture.test'], { fetchPage, write })).toBe(1);
+        const output = write.mock.calls.flat().join('\n');
+        expect(output).toMatch(/\/ HTTP 302/);
+        expect(output).toContain('/tasks');
+        expect(output).toMatch(/\/settings HTTP 404/);
+        expect(output).not.toContain(secret);
+    });
+
+    it.each([
+        [], ['http://deploy-fixture.test'], ['https://user:pass@deploy-fixture.test'], ['https://deploy-fixture.test/?secret=x'],
+        ['https://deploy-fixture.test/#fragment'], ['https://deploy-fixture.test/not-an-origin'], ['https://deploy-fixture.test', 'extra'],
+    ].map((args) => [args]))('rejects invalid arguments before making requests', async (args) => {
+        const fetchPage = vi.fn();
+        const write = vi.fn();
+        expect(await runWebHeaderCheck(args, { fetchPage, write })).toBe(2);
+        expect(fetchPage).not.toHaveBeenCalled();
+        expect(write.mock.calls.flat().join('\n')).not.toMatch(/deploy-fixture|user:pass|secret=x/);
+    });
 });

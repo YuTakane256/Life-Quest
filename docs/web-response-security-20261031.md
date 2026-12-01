@@ -50,6 +50,20 @@ stagingのアカウント/データ/設定・MobileのOS権限は変更してい
 対応しないホスト、Functions/SSR等で独自に応答する経路では、管理画面やWebサーバー側へ同じヘッダーを設定する必要がある。
 ファイルの存在だけで実配信が保護されたとはしない。Vite previewは製品ビルドのローカル確認に使い、本番配信サーバーとして採用しない。
 
+公開前の一次確認には、リダイレクト後の配信先オリジンを指定します。
+
+```sh
+npm run --silent web:check:headers -- https://life-quest.example
+```
+
+`/`・`/tasks`・`/settings`への未認証GETで、HTMLの200応答とLife Questが想定する
+HTTPヘッダーを確認します。診断は配信先URLや応答値を出力せず、ルートごとに不足や設定差分を表示します。
+差分があれば終了コード1、URLの指定が不正な場合は2を返します。
+ローカルpreviewは `http://127.0.0.1:4173` なども指定できます。
+配信先で独自のヘッダー方針を採用している場合は診断結果を個別に確認します。
+CSPの `frame-ancestors` 部分は[仕様](https://w3c.github.io/webappsec-csp/#parse-serialized-policy)に従い、
+複数のポリシーと重複ディレクティブの順序を考慮します。
+
 公開前には実URLのタスク・設定等のSPAルート、アセット、再読込/Service Workerからの応答も含め、
 ヘッダーと通常操作・iframe拒否を確認する。ホスト側の既存CSPやヘッダーも合わせて確認する。
 今回の実ブラウザ確認はChromiumで、Safari/Firefox・本番CDNでの合格ではない。ブラウザによってPermissions-Policyの対応範囲も異なる。
