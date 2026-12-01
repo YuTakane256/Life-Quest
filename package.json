@@ -89,6 +89,9 @@
   },
   "overrides": {
     "@babel/core": "7.29.7",
+    "@expo/fingerprint": {
+      "minimatch": "11.0.10"
+    },
     "js-yaml": "4.3.2",
     "react-native-gesture-handler": "3.3.0",
     "react-native-reanimated": "4.7.1",
