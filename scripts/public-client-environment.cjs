@@ -18,15 +18,24 @@ function containsServerCredential(content) {
     return false;
 }
 
-function assertPublicMobileEnvironment(environment) {
+function assertPublicEnvironment(environment, prefix, platform) {
     for (const [name, value] of Object.entries(environment)) {
-        if (!name.startsWith('EXPO_PUBLIC_') || typeof value !== 'string') continue;
+        if (!name.startsWith(prefix) || typeof value !== 'string') continue;
         // Keep the release validator's conservative prefix/payload checks, plus private keys.
         if (/sb_secret_/i.test(value) || containsServiceRoleJwt(value) || containsServerCredential(value)) {
-            throw new Error('Public mobile environment contains a server-only credential: sb_secret_*, JWT role=service_role or private key (value hidden).');
+            throw new Error(`Public ${platform} environment contains a server-only credential: sb_secret_*, JWT role=service_role or private key (value hidden).`);
         }
     }
 }
 
+function assertPublicMobileEnvironment(environment) {
+    assertPublicEnvironment(environment, 'EXPO_PUBLIC_', 'mobile');
+}
+
+function assertPublicWebEnvironment(environment) {
+    assertPublicEnvironment(environment, 'VITE_', 'Web');
+}
+
 exports.containsServerCredential = containsServerCredential;
 exports.assertPublicMobileEnvironment = assertPublicMobileEnvironment;
+exports.assertPublicWebEnvironment = assertPublicWebEnvironment;
