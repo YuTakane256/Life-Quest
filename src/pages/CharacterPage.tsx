@@ -81,29 +81,29 @@ export function CharacterPage() {
 
     return (
         <div className="app-page max-w-lg mx-auto px-5 pt-6 pb-28">
-            <div className="rounded-2xl p-5 mb-4 relative" style={{ backgroundColor: 'var(--color-bg-card)', border: '1px solid var(--color-border-default)', filter: debuff.active ? 'brightness(0.7)' : undefined }}>
+            <div className="@container rounded-2xl p-5 mb-4 relative" style={{ backgroundColor: 'var(--color-bg-card)', border: '1px solid var(--color-border-default)', filter: debuff.active ? 'brightness(0.7)' : undefined }}>
                 <button
                     onClick={openEditor}
                     aria-label="プロフィールを編集"
-                    className="absolute top-[10px] right-[10px] min-h-11 min-w-11 flex items-center justify-center rounded-lg transition-colors z-10"
+                    className="absolute top-[10px] right-[10px] min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg transition-colors z-10"
                     style={{ backgroundColor: 'var(--color-bg-secondary)', color: 'var(--color-text-muted)' }}
                 >
                     <Edit2 size={16} />
                 </button>
-                <div className="flex items-start gap-4">
-                    <div className="w-24 h-24 rounded-xl flex items-center justify-center flex-shrink-0 relative overflow-hidden" style={{ background: 'linear-gradient(135deg, var(--color-accent-primary), var(--color-accent-secondary))' }}>
+                <div className="flex flex-col items-start gap-4 @min-[17.5rem]:flex-row">
+                    <div className="w-24 max-w-[calc(100%_-_44px)] aspect-square @min-[17.5rem]:max-w-full rounded-xl flex items-center justify-center flex-shrink-0 relative overflow-hidden" style={{ background: 'linear-gradient(135deg, var(--color-accent-primary), var(--color-accent-secondary))' }}>
                         <img src={character.avatar === 'male' ? heroMaleImg : heroImg} alt="Hero" className="w-full h-full object-cover" />
                         {debuff.active && <div className="absolute -top-1 -right-1 w-6 h-6 rounded-full flex items-center justify-center text-xs" style={{ backgroundColor: 'var(--color-text-danger)' }}>💀</div>}
                     </div>
-                    <div className="flex-1 pr-6">
-                        <div className="flex items-center gap-2 mb-1">
-                            <span className="text-base font-bold truncate" style={{ color: 'var(--color-text-primary)' }}>{character.name}</span>
-                            <span className="text-sm font-bold" style={{ color: 'var(--color-accent-gold)' }}>Lv.{character.level}</span>
+                    <div className="w-full min-w-0 @min-[17.5rem]:flex-1 @min-[17.5rem]:pr-6">
+                        <div className="flex flex-col items-start gap-1 mb-1 @min-[17.5rem]:flex-row @min-[17.5rem]:items-center @min-[17.5rem]:gap-2 @min-[17.5rem]:pr-3">
+                            <span className="min-w-0 max-w-full text-base font-bold [overflow-wrap:anywhere]" style={{ color: 'var(--color-text-primary)' }}>{character.name}</span>
+                            <span className="shrink-0 text-sm font-bold" style={{ color: 'var(--color-accent-gold)' }}>Lv.{character.level}</span>
                             {debuff.active && <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--color-text-danger)', color: 'white' }}>デバフ中</span>}
                         </div>
-                        {activeTitle && <div className="text-[11px] font-semibold mb-1 truncate" style={{ color: 'var(--color-accent-gold)' }}>{activeTitle}</div>}
+                        {activeTitle && <div className="text-[0.6875rem] font-semibold mb-1 [overflow-wrap:anywhere] @min-[17.5rem]:pr-3" style={{ color: 'var(--color-accent-gold)' }}>{activeTitle}</div>}
                         <div className="mb-2">
-                            <div className="flex justify-between text-xs mb-0.5" style={{ color: 'var(--color-text-muted)' }}>
+                            <div className="flex flex-wrap justify-between gap-x-2 text-xs mb-0.5 [overflow-wrap:anywhere]" style={{ color: 'var(--color-text-muted)' }}>
                                 <span aria-hidden="true">XP</span><span aria-hidden="true">{character.totalXp} / {nextLevelXp}</span>
                             </div>
                             <div
@@ -123,7 +123,7 @@ export function CharacterPage() {
                                 <div className="h-full rounded-full transition-all duration-500" style={{ width: `${xpProgress * 100}%`, background: 'linear-gradient(90deg, var(--color-accent-primary), var(--color-accent-gold))' }} />
                             </div>
                         </div>
-                        <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,2.75rem),1fr))] gap-2 text-center">
                             <StatBadge label="攻撃" value={effectiveStats.attack} icon="⚔️" />
                             <StatBadge label="防御" value={effectiveStats.defense} icon="🛡️" />
                             <StatBadge label="HP" value={effectiveStats.maxHp} icon="❤️" />
@@ -143,12 +143,12 @@ export function CharacterPage() {
                 <div className="flex justify-between items-end relative px-2">
                     <div className="absolute left-6 right-6 top-6 h-0.5" style={{ backgroundColor: 'var(--color-border-default)', zIndex: 0 }} />
                     {upcomingMilestones.map((milestone, index) => (
-                        <div key={milestone.count} className="relative z-10 flex flex-col items-center flex-1">
+                        <div key={milestone.count} className="relative z-10 flex min-w-0 flex-1 flex-col items-center [overflow-wrap:anywhere]">
                             <div className="text-[10px] font-bold mb-1 px-1.5 py-0.5 rounded-full" style={{ backgroundColor: 'var(--color-bg-secondary)', color: 'var(--color-text-muted)' }}>
                                 残り {milestone.count - gachaCount}
                             </div>
-                            <div className="w-12 h-12 rounded-full flex items-center justify-center mb-1 shadow-md transition-transform hover:scale-110" style={{ backgroundColor: 'var(--color-bg-card)', border: `2px solid ${index === 0 ? 'var(--color-accent-gold)' : 'var(--color-border-default)'}` }}>
-                                <img src={CHEST_IMAGES[milestone.chestType as keyof typeof CHEST_IMAGES] || CHEST_FALLBACK_IMAGE} alt={milestone.label} className="w-8 h-8 object-contain" />
+                            <div className="w-12 max-w-full aspect-square rounded-full flex items-center justify-center mb-1 shadow-md transition-transform hover:scale-110" style={{ backgroundColor: 'var(--color-bg-card)', border: `2px solid ${index === 0 ? 'var(--color-accent-gold)' : 'var(--color-border-default)'}` }}>
+                                <img src={CHEST_IMAGES[milestone.chestType as keyof typeof CHEST_IMAGES] || CHEST_FALLBACK_IMAGE} alt={milestone.label} className="w-8 max-w-full aspect-square object-contain" />
                             </div>
                             <div className="text-[10px] text-center leading-tight font-medium" style={{ color: index === 0 ? 'var(--color-accent-gold)' : 'var(--color-text-secondary)' }}>
                                 {milestone.count}個目<br />{milestone.label}
@@ -249,8 +249,8 @@ export function CharacterPage() {
 
 function StatBadge({ label, value, icon }: { label: string; value: number; icon: string }) {
     return (
-        <div className="rounded-lg px-2 py-2" style={{ backgroundColor: 'var(--color-bg-secondary)' }}>
-            <div className="text-[10px] whitespace-nowrap" style={{ color: 'var(--color-text-muted)' }}>{icon} {label}</div>
+        <div className="min-w-0 rounded-lg px-2 py-2 [overflow-wrap:anywhere]" style={{ backgroundColor: 'var(--color-bg-secondary)' }}>
+            <div className="text-[0.625rem] @min-[19rem]:whitespace-nowrap" style={{ color: 'var(--color-text-muted)' }}>{icon} {label}</div>
             <div className="text-base font-bold" style={{ color: 'var(--color-text-primary)' }}>{value}</div>
         </div>
     );

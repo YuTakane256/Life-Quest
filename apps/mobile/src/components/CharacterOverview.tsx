@@ -52,8 +52,8 @@ export function CharacterOverview({
     } = useMobileGameStore();
     const activeTitle = useMobileTitleStore((state) => state.activeTitle);
     const { palette: p } = usePalette();
-    const s = characterOverviewStyles(p);
-    const { fontScale } = useWindowDimensions();
+    const { width, fontScale } = useWindowDimensions();
+    const s = characterOverviewStyles(p, width < 360 || fontScale >= 1.5);
     type Owner = { isCurrent: () => boolean; accepts: ReturnType<typeof captureCharacterProfile> };
     const ownerRef = useRef<Owner | null>(null);
     const [draft, setDraft] = useState<(CharacterProfile & { owner: Owner; error: string }) | null>(null);
@@ -117,13 +117,13 @@ export function CharacterOverview({
                     </View>
                     <View style={s.profileInfo}>
                         <View style={s.nameRow}>
-                            <Text style={s.name} numberOfLines={1}>
+                            <Text style={s.name}>
                                 {character.name}
                             </Text>
                             <Text style={s.level}>Lv.{character.level}</Text>
                         </View>
                         {activeTitle && (
-                            <Text style={s.title} numberOfLines={1}>
+                            <Text style={s.title}>
                                 {activeTitle}
                             </Text>
                         )}
@@ -172,7 +172,7 @@ export function CharacterOverview({
                                     accessible
                                     accessibilityLabel={`${label} ${value}`}
                                 >
-                                    <Text style={s.statLabel} numberOfLines={1}>
+                                    <Text style={s.statLabel}>
                                         {icon} {label}
                                     </Text>
                                     <Text style={s.statValue}>{value}</Text>

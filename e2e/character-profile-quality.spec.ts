@@ -44,6 +44,49 @@ for (const theme of ['light', 'dark'] as const) test.describe(theme, () => {
         await dialog.getByRole('button', { name: '保存する', exact: true }).click(); await expect(dialog).toHaveCount(0);
         await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('quest-board-game')!).state.character)).toMatchObject({ name: 'Current draft', totalXp: 500 });
     });
+    test('long names and titles stay readable at phone width and 200% text', async ({ page }, testInfo) => {
+        const longName = '星を巡る旅人の物語を紡ぐ月明かりの冒険者レイ';
+        const longTitle = '古城の勝者と世界を巡る旅の記録を守り続ける者';
+        await page.setViewportSize({ width: 402, height: 874 });
+        await page.evaluate(async ({ longName, longTitle }) => {
+            const gamePath = '/src/stores/useGameStore.ts';
+            const titlePath = '/src/stores/useTitleStore.ts';
+            const { useGameStore } = await import(gamePath);
+            const { useTitleStore } = await import(titlePath);
+            useGameStore.setState({ character: { ...useGameStore.getState().character, name: longName } });
+            useTitleStore.setState({ activeTitle: longTitle });
+        }, { longName, longTitle });
+
+        const name = page.getByText(longName, { exact: true });
+        const title = page.getByText(longTitle, { exact: true });
+        const avatar = page.getByRole('img', { name: 'Hero', exact: true });
+        const edit = page.getByRole('button', { name: 'プロフィールを編集' });
+        for (const compact of [false, true]) {
+            if (compact) {
+                await page.setViewportSize({ width: 320, height: 568 });
+                await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+            }
+            for (const label of [name, title]) {
+                await expect(label).toBeVisible();
+                expect(await label.evaluate((node) => {
+                    const range = document.createRange();
+                    range.selectNodeContents(node);
+                    const box = node.getBoundingClientRect();
+                    const lines = Array.from(range.getClientRects());
+                    return lines.length > 1 && lines.every((line) => line.right <= box.right + 1);
+                })).toBe(true);
+            }
+            const nameBox = (await name.boundingBox())!;
+            const avatarBox = (await avatar.boundingBox())!;
+            if (compact) expect(nameBox.y).toBeGreaterThanOrEqual(avatarBox.y + avatarBox.height);
+            else expect(nameBox.x).toBeGreaterThanOrEqual(avatarBox.x + avatarBox.width);
+            await expect(page.getByText('Lv.5', { exact: true })).toBeVisible();
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+            if (!compact) await page.screenshot({ path: testInfo.outputPath(`profile-${theme}-long-phone.png`) });
+        }
+        await edit.click();
+        await expect(page.getByRole('textbox', { name: 'キャラクター名' })).toHaveValue(longName);
+    });
     test('320px / 200% text: dialog scrolls and all actions remain available', async ({ page }, testInfo) => {
         await page.setViewportSize({ width: 320, height: 568 }); await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
         await page.getByRole('button', { name: 'プロフィールを編集', exact: true }).click();
