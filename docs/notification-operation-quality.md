@@ -55,3 +55,17 @@ Webの許可待ち表示（APIはテストダブル）:
   通常8081・ユーザー保存データは変更せず、専用parity・クラウド未設定・メモリ専用8082だけで比較する。
 
 PR後の独立レビューと既存CI3つを確認し、自動マージしない。
+
+## iOSの小画面・拡大文字
+
+幅が360pt未満、または文字倍率が1.5倍以上のとき、テーマ・動きの量とデータ管理の指標を縦に配置する。通知時刻は文字の高さに追従し、必要に応じて次の行へ折り返す。テーマ・動きの量・通知時刻のボタンは高さ44pt以上を確保する。選択肢と保存状況のラベルには両テーマで読みやすい既存の文字色を使用する。
+
+同じ匿名の比較データで確認。Webの通常表示は上の比較表を参照。iOSはiPhone 18 Pro（402×874pt、iOS 27.0）で、通常文字と「アクセシビリティ・大」を撮影した。
+
+| iOS ライト・通常文字 | iOS ライト・拡大文字 | iOS ダーク・拡大文字 |
+| --- | --- | --- |
+| ![テーマ、動きの量、通知時刻、データ管理の通常表示](screenshots/mobile-settings-large-text/ios-light.png) | ![縦に並ぶテーマと動きの量](screenshots/mobile-settings-large-text/ios-light-large-text.png) | ![通知時刻が折り返すダークテーマ](screenshots/mobile-settings-large-text/ios-dark-large-text.png) |
+
+[修正前の拡大文字](screenshots/mobile-settings-large-text/ios-light-large-text-before.png)では「システム」が改行し、固定高の時刻ボタンの文字に余白がほとんどない。[修正後のデータ管理（ダーク・拡大文字）](screenshots/mobile-settings-large-text/ios-dark-storage-large-text.png)では3つの指標を縦に表示する。
+
+幅320ptと文字倍率2倍のレイアウト、テーマ・動き・通知時刻の選択はコンポーネントテストで確認した。シミュレーターは撮影位置を一時指定して表示を確認した。今回のMaestroではタップ後の選択状態を確認できず、iOSの操作とAndroid・実機の確認は #699 に残す。
