@@ -103,3 +103,47 @@ for (const theme of ['light', 'dark'] as const) test.describe(theme, () => {
         await page.getByRole('button', { name: 'プロフィールを編集', exact: true }).click(); await expect(dialog.getByRole('textbox')).toHaveValue('abcdefghijklmnopqrstuvwxyz1234');
     });
 });
+
+test('the active debuff stays readable alongside a long profile name', async ({ page }) => {
+    const longName = '星を巡る旅人の物語を紡ぐ月明かりの冒険者レイ';
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installWebParityState(page, 'light');
+    await page.goto('/character');
+    await page.evaluate(async (name) => {
+        const path = '/src/stores/useGameStore.ts';
+        const { useGameStore } = await import(path);
+        const state = useGameStore.getState();
+        useGameStore.setState({
+            character: { ...state.character, name },
+            debuff: { active: true, expiresAt: new Date(Date.now() + 60_000).toISOString(), multiplier: 0.7 },
+        });
+    }, longName);
+
+    const name = page.getByText(longName, { exact: true });
+    const badge = page.getByText('デバフ中', { exact: true });
+    await expect(badge).toBeVisible();
+    const nameBox = (await name.boundingBox())!;
+    expect((await badge.boundingBox())!.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height);
+    expect(await badge.evaluate((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getClientRects().length;
+    })).toBe(1);
+});
+
+test('the edit button does not cover XP when the profile has no title', async ({ page }) => {
+    await page.setViewportSize({ width: 402, height: 874 });
+    await installWebParityState(page, 'light');
+    await page.goto('/character');
+    await page.evaluate(async () => {
+        const path = '/src/stores/useTitleStore.ts';
+        const { useTitleStore } = await import(path);
+        useTitleStore.setState({ activeTitle: null });
+    });
+    const xp = page.getByText(/^\d+ \/ \d+$/).first();
+    const edit = page.getByRole('button', { name: 'プロフィールを編集' });
+    await expect(xp).toBeVisible();
+    const xpBox = (await xp.boundingBox())!;
+    const editBox = (await edit.boundingBox())!;
+    expect(xpBox.x + xpBox.width <= editBox.x || xpBox.y >= editBox.y + editBox.height).toBe(true);
+});

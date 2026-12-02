@@ -99,11 +99,11 @@ export function CharacterPage() {
                         <div className="flex flex-col items-start gap-1 mb-1 @min-[17.5rem]:flex-row @min-[17.5rem]:items-center @min-[17.5rem]:gap-2 @min-[17.5rem]:pr-3">
                             <span className="min-w-0 max-w-full text-base font-bold [overflow-wrap:anywhere]" style={{ color: 'var(--color-text-primary)' }}>{character.name}</span>
                             <span className="shrink-0 text-sm font-bold" style={{ color: 'var(--color-accent-gold)' }}>Lv.{character.level}</span>
-                            {debuff.active && <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--color-text-danger)', color: 'white' }}>デバフ中</span>}
                         </div>
+                        {debuff.active && <span className="inline-block max-w-full mb-1 text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--color-text-danger)', color: 'white' }}>デバフ中</span>}
                         {activeTitle && <div className="text-[0.6875rem] font-semibold mb-1 [overflow-wrap:anywhere] @min-[17.5rem]:pr-3" style={{ color: 'var(--color-accent-gold)' }}>{activeTitle}</div>}
                         <div className="mb-2">
-                            <div className="flex flex-wrap justify-between gap-x-2 text-xs mb-0.5 [overflow-wrap:anywhere]" style={{ color: 'var(--color-text-muted)' }}>
+                            <div className={`flex flex-wrap justify-between gap-x-2 text-xs mb-0.5 [overflow-wrap:anywhere]${!activeTitle && !debuff.active ? ' @min-[17.5rem]:pr-3' : ''}`} style={{ color: 'var(--color-text-muted)' }}>
                                 <span aria-hidden="true">XP</span><span aria-hidden="true">{character.totalXp} / {nextLevelXp}</span>
                             </div>
                             <div
