@@ -9,11 +9,13 @@ import { EQUIPMENT_POOL } from '@life-quest/core/rewards';
 import type { ProfileEditorProps } from './ProfileEditor';
 import { useGameStore } from '../../stores/useGameStore';
 import { useMobileGameStore } from '../../../apps/mobile/src/stores/useMobileGameStore';
+import { useMobileTitleStore } from '../../../apps/mobile/src/stores/useMobileTitleStore';
 import { CharacterPage } from '../../pages/CharacterPage';
 const nativeModule = '../../../apps/mobile/src/components/CharacterOverview';
 const { CharacterOverview } = await import(nativeModule);
 const mocks = vi.hoisted(() => ({ enqueue: vi.fn(async () => true), editor: null as ProfileEditorProps | null,
     blur: new Set<() => void>(), focus: new Set<() => void>(),
+    dimensions: { width: 402, height: 874, fontScale: 1 },
 }));
 vi.mock('../../platform/cloudOutbox', () => ({ enqueueCloudOperation: mocks.enqueue, isWebCloudOutboxActive: () => false }));
 vi.mock('../../../apps/mobile/src/platform/cloudOutbox', () => ({ enqueueCloudOperation: mocks.enqueue, isCloudOutboxActive: () => false }));
@@ -39,11 +41,11 @@ vi.mock('expo-router', () => ({ useFocusEffect: (setup: () => void | (() => void
     }, [setup]);
 } }));
 vi.mock('react-native', () => {
-    type Props = { children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string; onPress?: () => void; disabled?: boolean };
-    const box = ({ children, accessibilityRole }: Props) => createElement('div', { role: accessibilityRole }, children);
-    return { View: box, ScrollView: box, KeyboardAvoidingView: box, useWindowDimensions: () => ({ width: 402, height: 874, fontScale: 1 }),
+    type Props = { children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string; onPress?: () => void; disabled?: boolean; style?: { flexDirection?: string }; numberOfLines?: number };
+    const box = ({ children, accessibilityRole, style }: Props) => createElement('div', { role: accessibilityRole, 'data-direction': style?.flexDirection }, children);
+    return { View: box, ScrollView: box, KeyboardAvoidingView: box, useWindowDimensions: () => mocks.dimensions,
         Modal: ({ children }: Props) => createElement('div', { role: 'dialog' }, children),
-        Image: () => null, Text: ({ children }: Props) => createElement('span', null, children),
+        Image: () => null, Text: ({ children, numberOfLines }: Props) => createElement('span', { 'data-lines': numberOfLines }, children),
         Pressable: ({ children, accessibilityLabel, onPress, disabled }: Props) => createElement('button', { 'aria-label': accessibilityLabel, onClick: onPress, disabled }, children),
         TextInput: ({ value, accessibilityLabel, onChangeText }: { value: string; accessibilityLabel?: string; onChangeText: (text: string) => void }) => createElement('input', { value, 'aria-label': accessibilityLabel, onChange: (event) => onChangeText(event.target.value) }),
         Keyboard: { dismiss: vi.fn() }, Platform: { OS: 'ios' }, StyleSheet: { create: <T,>(value: T) => value },
@@ -53,6 +55,8 @@ let root: Root | null; let host: HTMLDivElement;
 const unmount = () => { if (root) act(() => { root!.unmount(); root = null; }); };
 beforeEach(async () => {
     resetAuthLifecycleHooks(); await notifyLogin('a'); vi.clearAllMocks(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); localStorage.clear(); mocks.editor = null;
+    mocks.dimensions = { width: 402, height: 874, fontScale: 1 };
+    useMobileTitleStore.setState({ activeTitle: null });
     useGameStore.setState({ ...useGameStore.getInitialState(), character: { ...useGameStore.getInitialState().character, name: '編集前', avatar: 'female' } });
     useMobileGameStore.setState({ ...useMobileGameStore.getInitialState(), hasHydrated: true, character: { ...useMobileGameStore.getInitialState().character, name: '編集前', avatar: 'female' } });
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
@@ -73,6 +77,32 @@ for (const mobile of [false, true]) describe(`profile edit mobile=${mobile}`, ()
         if (mobile) useMobileGameStore.setState({ equipment }); else useGameStore.setState({ equipment });
     };
     const control = (label: string) => host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+    if (mobile) {
+        it.each([
+            [402, 1, 'row'],
+            [320, 1, 'column'],
+            [402, 2, 'column'],
+        ] as const)('shows the full profile at %s pt and font scale %s', (width, fontScale, direction) => {
+            const longName = '星を巡る旅人の物語を紡ぐ月明かりの冒険者レイ';
+            const longTitle = '古城の勝者と世界を巡る旅の記録を守り続ける者';
+            mocks.dimensions = { width, height: 874, fontScale };
+            replace({ name: longName, level: 12 });
+            useMobileTitleStore.setState({ activeTitle: longTitle });
+            mount();
+
+            const name = [...host.querySelectorAll('span')].find((node) => node.textContent === longName);
+            const title = [...host.querySelectorAll('span')].find((node) => node.textContent === longTitle);
+            const nameRow = name?.closest('[data-direction]');
+            expect(nameRow?.getAttribute('data-direction')).toBe(direction);
+            expect(nameRow?.parentElement?.parentElement?.getAttribute('data-direction')).toBe(direction);
+            expect(name?.getAttribute('data-lines')).toBeNull();
+            expect(title?.getAttribute('data-lines')).toBeNull();
+            expect(host.textContent).toContain('Lv.12');
+            open();
+            expect(editor().name).toBe(longName);
+            expect(mocks.enqueue).not.toHaveBeenCalled();
+        });
+    }
     describe('equipped controls', () => {
         it('auto-equip and unequip each update only loadout and send once', () => {
             setLoadout(); mount(); const before = { ...store().character };

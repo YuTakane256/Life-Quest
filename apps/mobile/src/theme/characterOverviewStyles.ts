@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 import type { ThemePalette } from '@life-quest/core/designTokens';
 
-export function characterOverviewStyles(p: ThemePalette) {
+export function characterOverviewStyles(p: ThemePalette, compactProfile = false) {
     return StyleSheet.create({
         profile: {
             padding: 20,
@@ -11,7 +11,11 @@ export function characterOverviewStyles(p: ThemePalette) {
             borderColor: p.border.default,
             borderWidth: 1,
         },
-        profileRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 16 },
+        profileRow: {
+            flexDirection: compactProfile ? 'column' : 'row',
+            alignItems: compactProfile ? 'stretch' : 'flex-start',
+            gap: 16,
+        },
         edit: {
             minWidth: 44,
             minHeight: 44,
@@ -34,11 +38,16 @@ export function characterOverviewStyles(p: ThemePalette) {
             experimental_backgroundImage: `linear-gradient(135deg, ${p.accent.primary}, ${p.accent.secondary})`,
         },
         avatarImage: { width: '100%', height: '100%' },
-        profileInfo: { flex: 1, minWidth: 0, paddingRight: 24 },
+        profileInfo: {
+            flex: compactProfile ? undefined : 1,
+            minWidth: 0,
+            // The absolute edit control can share the top row at standard widths.
+            paddingRight: compactProfile ? 0 : 36,
+        },
         nameRow: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 8,
+            flexDirection: compactProfile ? 'column' : 'row',
+            alignItems: compactProfile ? 'stretch' : 'center',
+            gap: compactProfile ? 2 : 8,
             marginBottom: 4,
         },
         name: {
@@ -64,6 +73,8 @@ export function characterOverviewStyles(p: ThemePalette) {
         xp: { marginBottom: 8 },
         xpLabels: {
             flexDirection: 'row',
+            flexWrap: 'wrap',
+            columnGap: 8,
             justifyContent: 'space-between',
             marginBottom: 2,
         },
@@ -83,13 +94,14 @@ export function characterOverviewStyles(p: ThemePalette) {
         statRow: { flexDirection: 'row', gap: 8 },
         stat: {
             flex: 1,
+            minWidth: 0,
             paddingHorizontal: 8,
             paddingVertical: 8,
             backgroundColor: p.bg.secondary,
             borderRadius: 8,
             alignItems: 'center',
         },
-        statLabel: { color: p.text.muted, fontSize: 10, lineHeight: 15 },
+        statLabel: { color: p.text.muted, fontSize: 10, lineHeight: 15, textAlign: 'center' },
         statValue: {
             color: p.text.primary,
             fontSize: 16,

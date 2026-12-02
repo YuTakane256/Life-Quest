@@ -100,3 +100,19 @@ Webのフォーカス/スクロール、共有Dialogの既定値維持を確認�
 独立実行のテストは65件＋既存モデル/Escapeの6件が成功。
 通常起動は一時ファイルの権限で停止したため、`--configLoader runner --cache false`で検証した。
 実キーボードの3条件も確認済み。最終マージ判断は資料更新後の最終HEADのCI結果と合わせて行う。
+
+## 長い名前・称号と拡大文字
+
+WebとMobileのプロフィールで、名前と称号を折り返して全文を表示します。
+小画面や拡大文字では、アバターの下にプロフィールを配置します。
+Webでは320px幅・文字200%で、宝箱ロードマップもページの横幅に収まることを確認します。
+
+架空の名前と称号を入れた同じ比較データで撮影しました。
+
+| Web・402px | iOS・402pt |
+| --- | --- |
+| ![Webのスマホ幅で長い名前と称号を表示](screenshots/character-profile-large-text/web-light-standard.png) | ![iOSの通常文字で長い名前と称号を表示](screenshots/character-profile-large-text/ios-light-standard.png) |
+
+iOSの「アクセシビリティ・大」では、アバターの下で名前、レベル、称号、XPを読めます。
+
+![iOSの拡大文字で縦並びにしたプロフィール](screenshots/character-profile-large-text/ios-light-large-text.png)
