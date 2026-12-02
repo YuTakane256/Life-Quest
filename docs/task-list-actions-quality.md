@@ -84,4 +84,4 @@ iPhone 18 Pro（402×874pt、iOS 27.0）の専用匿名fixtureで、通常文字
 | --- | --- | --- |
 | ![幅に収まる選択肢を横並びにしたタスク一覧](screenshots/mobile-task-toolbar/ios-light-standard.png) | ![並び替えと完了済み削除を別の行に表示](screenshots/mobile-task-toolbar/ios-light-large-actions.png) | ![ダークテーマで50文字のタグが改行されて全て見える](screenshots/mobile-task-toolbar/ios-dark-large-long-tag.png) |
 
-絞り込みの選択と解除、並び替え、削除確認をコンポーネントテストで確認した。画像は表示を確認するため撮影位置を一時指定した。Android・物理端末での確認は #699 に残す。
+絞り込みの選択と解除、並び替え、削除確認をコンポーネントテストで確認した。画像は表示を確認するため撮影位置を一時指定した。iOSの既存Maestroフローでは、修正前のmainと修正後の両方で完了タップ後に「取消する」を確認できなかった。この環境での端末操作と、Android・物理端末での確認は #699 に残す。
