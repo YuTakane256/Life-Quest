@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
     Alert,
     FlatList,
@@ -7,6 +7,7 @@ import {
     Platform,
     Pressable,
     Share,
+    StyleSheet,
     Text,
     View,
 } from 'react-native';
@@ -80,6 +81,23 @@ const recurrences = [
     ['weekly', '毎週'],
     ['monthly', '毎月'],
 ] as const;
+
+const toolbarStyles = StyleSheet.create({
+    headerText: { flexShrink: 1, minWidth: 0 },
+    row: { ...ui.row, alignItems: 'flex-start', marginBottom: 12 },
+    icon: { height: 26, justifyContent: 'center' },
+    options: { ...ui.wrap, gap: 8, flex: 1, minWidth: 0 },
+    actionLabel: { flexShrink: 1 },
+});
+
+function TaskToolbarRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+    return (
+        <View style={toolbarStyles.row}>
+            <View style={toolbarStyles.icon}>{icon}</View>
+            <View style={toolbarStyles.options}>{children}</View>
+        </View>
+    );
+}
 
 export default function TasksScreen() {
     const store = useMobileTaskStore();
@@ -467,7 +485,7 @@ export default function TasksScreen() {
                     ListHeaderComponent={
                         <>
                             <View style={s.header}>
-                                <View>
+                                <View style={toolbarStyles.headerText}>
                                     <Text style={s.title}>タスク</Text>
                                     <Text style={s.summary}>
                                         {
@@ -534,8 +552,7 @@ export default function TasksScreen() {
                                     />
                                 )}
                             </View>
-                            <View style={[ui.row, { marginBottom: 12 }]}>
-                                <CalendarClock size={14} color={p.text.muted} />
+                            <TaskToolbarRow icon={<CalendarClock size={14} color={p.text.muted} accessible={false} />}>
                                 {(
                                     [
                                         ['all', 'すべて'],
@@ -551,9 +568,8 @@ export default function TasksScreen() {
                                         onPress={() => { if (isScreenCurrent()) setDue(key); }}
                                     />
                                 ))}
-                            </View>
-                            <View style={[ui.row, { marginBottom: 12 }]}>
-                                <Flag size={14} color={p.text.muted} />
+                            </TaskToolbarRow>
+                            <TaskToolbarRow icon={<Flag size={14} color={p.text.muted} accessible={false} />}>
                                 {(
                                     [
                                         ['all', 'すべて'],
@@ -573,9 +589,8 @@ export default function TasksScreen() {
                                         onPress={() => { if (isScreenCurrent()) setPriority(key); }}
                                     />
                                 ))}
-                            </View>
-                            <View style={[ui.row, { marginBottom: 16 }]}>
-                                <ArrowUpDown size={14} color={p.text.muted} />
+                            </TaskToolbarRow>
+                            <TaskToolbarRow icon={<ArrowUpDown size={14} color={p.text.muted} accessible={false} />}>
                                 <Choice
                                     label="並び替え"
                                     value={sort}
@@ -589,6 +604,7 @@ export default function TasksScreen() {
                                         style={[
                                             ui.row,
                                             {
+                                                maxWidth: '100%',
                                                 marginLeft: 'auto',
                                                 borderWidth: 1,
                                                 borderColor: p.border.default,
@@ -602,21 +618,21 @@ export default function TasksScreen() {
                                         <Trash2
                                             size={13}
                                             color={p.text.danger}
+                                            accessible={false}
                                         />
                                         <Text
-                                            style={{
-                                                color: p.text.danger,
-                                                fontSize: 12,
-                                            }}
+                                            style={[
+                                                toolbarStyles.actionLabel,
+                                                { color: p.text.danger, fontSize: 12 },
+                                            ]}
                                         >
                                             完了{deletable}件を削除
                                         </Text>
                                     </Pressable>
                                 )}
-                            </View>
+                            </TaskToolbarRow>
                             {allTags.length > 0 && (
-                                <View style={[ui.wrap, { marginBottom: 16 }]}>
-                                    <Tag size={14} color={p.text.muted} />
+                                <TaskToolbarRow icon={<Tag size={14} color={p.text.muted} accessible={false} />}>
                                     {allTags.map((tag) => (
                                         <Chip
                                             key={tag}
@@ -642,7 +658,7 @@ export default function TasksScreen() {
                                             onPress={() => { if (isScreenCurrent()) setTags([]); }}
                                         />
                                     )}
-                                </View>
+                                </TaskToolbarRow>
                             )}
                             {showForm && (
                                 <TaskComposer

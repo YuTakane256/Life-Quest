@@ -44,20 +44,25 @@ vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }), useFocusEf
 vi.mock('lucide-react-native', () => import('lucide-react'));
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: { children?: ReactNode }) => createElement('div', {}, children) }));
 vi.mock('react-native', () => {
-    type Props = { children?: ReactNode; onPress?: () => void; onLongPress?: () => void; disabled?: boolean; accessibilityLabel?: string; accessibilityRole?: string; accessibilityState?: { selected?: boolean } };
-    const box = ({ children }: Props) => createElement('div', {}, children);
+    type Layout = { flexWrap?: string; maxWidth?: string; flexShrink?: number };
+    type Props = { children?: ReactNode; onPress?: () => void; onLongPress?: () => void; disabled?: boolean; accessibilityLabel?: string; accessibilityRole?: string; accessibilityState?: { selected?: boolean }; style?: Layout | Layout[] | ((state: { pressed: boolean }) => Layout) };
+    const layoutAttributes = (style: Props['style']) => {
+        const layout = typeof style === 'function' ? style({ pressed: false }) : Array.isArray(style) ? Object.assign({}, ...style) as Layout : style;
+        return { 'data-wrap': layout?.flexWrap, 'data-max-width': layout?.maxWidth, 'data-shrink': layout?.flexShrink };
+    };
+    const box = ({ children, style }: Props) => createElement('div', layoutAttributes(style), children);
     return { AppState: { get currentState() { return mocks.appState; }, addEventListener: (_: string, listener: () => void) => {
         mocks.appListeners.add(listener); return { remove: () => mocks.appListeners.delete(listener) };
-    } }, Alert: { alert: mocks.alert }, View: box, ScrollView: box, KeyboardAvoidingView: box, Modal: () => null,
-        Text: ({ children, accessibilityRole }: Props) => createElement('span', { role: accessibilityRole }, children),
+    } }, Alert: { alert: mocks.alert }, View: box, ScrollView: box, KeyboardAvoidingView: box, Modal: box,
+        Text: ({ children, accessibilityRole, style }: Props) => createElement('span', { role: accessibilityRole, ...layoutAttributes(style) }, children),
         TextInput: ({ value, accessibilityLabel, placeholder, onChangeText }: { value?: string; accessibilityLabel?: string; placeholder?: string; onChangeText?: (text: string) => void }) => {
             if ((accessibilityLabel || placeholder) && onChangeText) mocks.changes.set(accessibilityLabel || placeholder!, onChangeText);
             return createElement('input', { value, placeholder, 'aria-label': accessibilityLabel, onChange: (event) => onChangeText?.(event.target.value) });
         },
-        Pressable: ({ children, onPress, onLongPress, disabled, accessibilityLabel, accessibilityState }: Props) => {
+        Pressable: ({ children, onPress, onLongPress, disabled, accessibilityLabel, accessibilityState, style }: Props) => {
             if (accessibilityLabel && onPress) mocks.actions.set(accessibilityLabel, onPress);
             if (accessibilityLabel && onLongPress) mocks.actions.set(`${accessibilityLabel}:long`, onLongPress);
-            return createElement('button', { onClick: onPress, disabled, 'aria-label': accessibilityLabel, 'aria-pressed': accessibilityState?.selected }, children);
+            return createElement('button', { onClick: onPress, disabled, 'aria-label': accessibilityLabel, 'aria-pressed': accessibilityState?.selected, ...layoutAttributes(style) }, children);
         },
         FlatList: ({ ListHeaderComponent, ListFooterComponent, data, renderItem }: { ListHeaderComponent?: ReactNode; ListFooterComponent?: ReactNode; data: Task[]; renderItem: (value: { item: Task }) => ReactNode }) =>
             createElement('div', {}, createElement('div', { key: 'header' }, ListHeaderComponent), data.map((item) => createElement('div', { key: item.id }, renderItem({ item }))), createElement('div', { key: 'footer' }, ListFooterComponent)),
@@ -284,3 +289,58 @@ for (const platform of ['web', 'native'] as const) {
         }
     });
 }
+
+
+describe('Mobileのタスク一覧ツールバー', () => {
+    const longTag = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890abcdefghijklmn';
+    const button = (label: string) => [...host.querySelectorAll('button')].find((item) => (item.getAttribute('aria-label') ?? item.textContent) === label)!;
+
+    function mountToolbar() {
+        useMobileTaskStore.setState({
+            tasks: [{ ...task(), tags: [longTag], priority: 'high', dueDate: '2026-10-19' }, { ...task(), id: 'two', completed: true }],
+        });
+        act(() => root!.render(createElement(TasksScreen)));
+    }
+
+    it('最終行の期限・優先度フィルターまで折り返し、選択できる', () => {
+        mountToolbar();
+        for (const label of ['期限フィルター 期限切れ', '優先度フィルター 低', '優先度フィルター 高']) {
+            const control = button(label);
+            expect(control.parentElement?.dataset.wrap).toBe('wrap');
+            expect(control.dataset.maxWidth).toBe('100%');
+            act(() => control.click());
+            expect(control.getAttribute('aria-pressed')).toBe('true');
+        }
+        expect(button('対象を完了にする')).toBeDefined();
+    });
+
+    it('長いタグを幅内に収め、選択とクリアを維持する', () => {
+        mountToolbar();
+        const tag = button('タグ絞り込み ' + longTag);
+        expect(tag.parentElement?.dataset.wrap).toBe('wrap');
+        expect(tag.dataset.maxWidth).toBe('100%');
+        expect(tag.textContent).toBe(longTag);
+        act(() => tag.click());
+        expect(tag.getAttribute('aria-pressed')).toBe('true');
+        act(() => button('タグ絞り込みをクリア').click());
+        expect(tag.getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('並び替えと完了一括削除を折り返し、並び替えと削除確認を維持する', () => {
+        mountToolbar();
+        const sort = button('並び替え');
+        const bulkDelete = button('完了1件を削除');
+        expect(sort.parentElement).toBe(bulkDelete.parentElement);
+        expect(sort.parentElement?.dataset.wrap).toBe('wrap');
+        expect(sort.dataset.maxWidth).toBe('100%');
+        expect(bulkDelete.dataset.maxWidth).toBe('100%');
+        expect(bulkDelete.querySelector('span')?.dataset.shrink).toBe('1');
+        act(() => sort.click());
+        act(() => button('優先度順').click());
+        expect(sort.textContent).toBe('優先度順');
+        act(() => bulkDelete.click());
+        expect(mocks.alert).toHaveBeenCalledWith('完了タスクを削除しますか？', expect.stringContaining('1件'), expect.any(Array));
+        expect(useMobileTaskStore.getState().tasks).toHaveLength(2);
+        expect(mocks.enqueue).not.toHaveBeenCalled();
+    });
+});

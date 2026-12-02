@@ -69,3 +69,19 @@ node scripts/run-mobile-parity-screenshots.mjs taskList
 ```
 
 全画面・Android実端末・stagingでの双方向同期・署名付き認証/通知の確認が完了したとは扱いません。
+
+## iOSのタスク一覧と拡大文字
+
+期限・優先度・タグの選択肢は、使える幅が足りないとき次の行へ送る。並び替えと完了済みタスクの一括削除も必要に応じて別の行に表示する。ヘッダーでは未完了件数を折り返し、CSV共有と使い方のボタンを画面内に残す。通常サイズでは、幅の足りるグループを横に並べる。
+
+iPhone 18 Pro（402×874pt、iOS 27.0）の専用匿名fixtureで、通常文字とアクセシビリティの最大文字サイズ（accessibility-extra-extra-extra-large）を撮影した。標準表示のWeb比較は上の表を参照。ダークの長いタグは50文字の架空データで、撮影時だけ追加した。
+
+| 最大文字・修正前 | 最大文字・修正後 |
+| --- | --- |
+| ![右端で切れた期限・優先度フィルター](screenshots/mobile-task-toolbar/ios-light-large-before.png) | ![期限切れと優先度の低が次の行に収まる](screenshots/mobile-task-toolbar/ios-light-large.png) |
+
+| 通常文字 | 最大文字・並び替えと完了済み削除 | 最大文字・50文字のタグ |
+| --- | --- | --- |
+| ![幅に収まる選択肢を横並びにしたタスク一覧](screenshots/mobile-task-toolbar/ios-light-standard.png) | ![並び替えと完了済み削除を別の行に表示](screenshots/mobile-task-toolbar/ios-light-large-actions.png) | ![ダークテーマで50文字のタグが改行されて全て見える](screenshots/mobile-task-toolbar/ios-dark-large-long-tag.png) |
+
+絞り込みの選択と解除、並び替え、削除確認をコンポーネントテストで確認した。画像は表示を確認するため撮影位置を一時指定した。Android・物理端末での確認は #699 に残す。

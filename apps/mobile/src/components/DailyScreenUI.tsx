@@ -89,6 +89,7 @@ export function Chip({
             accessibilityState={{ selected }}
             onPress={onPress}
             style={({ pressed }) => ({
+                maxWidth: '100%',
                 paddingHorizontal: 12,
                 paddingVertical: 4,
                 borderRadius: 20,
@@ -137,6 +138,7 @@ export function Choice<T extends string>({
                 style={{
                     flexDirection: 'row',
                     alignItems: 'center',
+                    maxWidth: '100%',
                     gap: 8,
                     paddingHorizontal: 12,
                     paddingVertical: 6,
@@ -149,6 +151,7 @@ export function Choice<T extends string>({
                 <Text
                     style={{
                         color: p.text.secondary,
+                        flexShrink: 1,
                         fontSize: 12,
                         lineHeight: 16,
                     }}
