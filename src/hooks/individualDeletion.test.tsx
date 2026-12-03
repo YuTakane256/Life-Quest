@@ -60,6 +60,7 @@ vi.mock('react-native', () => {
             createElement('div', {}, createElement('div', { key: 'header' }, ListHeaderComponent), sections.flatMap((section) => section.data.map((item) =>
                 createElement('div', { key: item.habit.id }, renderItem({ item, section }))))),
         Keyboard: { dismiss: vi.fn(), addListener: () => ({ remove: vi.fn() }) }, Platform: { OS: 'ios' }, Share: { share: vi.fn(async () => {}) },
+        useWindowDimensions: () => ({ width: 402, height: 874, fontScale: 1 }),
         StyleSheet: { create: <T,>(value: T) => value },
     };
 });

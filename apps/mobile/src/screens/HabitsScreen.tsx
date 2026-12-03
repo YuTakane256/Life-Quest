@@ -8,8 +8,10 @@ import {
     Pressable,
     ScrollView,
     SectionList,
+    StyleSheet,
     Text,
     View,
+    useWindowDimensions,
     type ScrollViewInstance,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -65,11 +67,27 @@ import {
 type InputOwner = { isCurrent: () => boolean };
 type MemoOwner = InputOwner & { habitId: string; date: string; accepts: ReturnType<typeof captureHabitMemoEdit> };
 
+const listStyles = StyleSheet.create({
+    headerText: { flexShrink: 1, minWidth: 0 },
+    cardMain: { ...ui.row, flex: 1, minWidth: 0, gap: 12 },
+    compactCard: { flexDirection: 'column', alignItems: 'stretch', gap: 8 },
+    compactMain: { flex: 0, alignItems: 'flex-start', gap: 8 },
+    compactAction: { alignSelf: 'flex-end' },
+    completionTarget: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    details: { flex: 1, minWidth: 0 },
+    topAligned: { alignItems: 'flex-start' },
+    compactName: { width: '100%' },
+    detailText: { maxWidth: '100%' },
+    sortSlot: { flex: 1, minWidth: 0, alignItems: 'flex-start' },
+});
+
 export default function HabitsScreen() {
     const router = useRouter();
     const store = useMobileHabitStore();
     const { palette: p } = usePalette();
     const s = dailyStyles(p);
+    const { width, fontScale } = useWindowDimensions();
+    const compact = width < 360 || fontScale >= 1.5;
     const [formOwner, setFormOwner] = useState<InputOwner | null>(null);
     const formRef = useRef<InputOwner | null>(null);
     const showForm = formOwner !== null;
@@ -244,7 +262,7 @@ export default function HabitsScreen() {
                     ListHeaderComponent={
                         <>
                             <View style={s.header}>
-                                <View>
+                                <View style={listStyles.headerText}>
                                     <Text style={s.title}>習慣</Text>
                                     <Text style={s.summary}>
                                         本日: {count}/{store.habits.length} 達成
@@ -390,12 +408,14 @@ export default function HabitsScreen() {
                                         size={14}
                                         color={p.text.muted}
                                     />
-                                    <Choice
-                                        label="習慣の並び替え"
-                                        value={sort}
-                                        options={HABIT_SORT_OPTIONS}
-                                        onChange={setSort}
-                                    />
+                                    <View style={listStyles.sortSlot}>
+                                        <Choice
+                                            label="習慣の並び替え"
+                                            value={sort}
+                                            options={HABIT_SORT_OPTIONS}
+                                            onChange={setSort}
+                                        />
+                                    </View>
                                 </View>
                             )}
                             {store.hasHydrated && store.habits.length === 0 && (
@@ -491,115 +511,123 @@ export default function HabitsScreen() {
                                         backgroundColor: done
                                             ? p.bg.secondary
                                             : p.bg.card,
-                                        opacity: done ? 0.7 : 1,
                                     },
+                                    compact && listStyles.compactCard,
                                 ]}
                             >
-                                <Pressable
-                                    accessibilityRole="checkbox"
-                                    accessibilityState={{ checked: done }}
-                                    accessibilityLabel={`${item.habit.name}を${done ? '未達成' : '達成'}にする`}
-                                    onPress={completionAction(item.habit)}
-                                    disabled={!store.hasHydrated}
-                                    hitSlop={6}
-                                    style={[
-                                        s.checkbox,
-                                        {
-                                            borderRadius: 10,
-                                            borderColor: done
-                                                ? section.category.color
-                                                : p.accent.secondary,
-                                            backgroundColor: done
-                                                ? section.category.color
-                                                : 'transparent',
-                                        },
-                                    ]}
-                                >
-                                    {done && <Check size={12} color="#fff" />}
-                                </Pressable>
-                                <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`「${item.habit.name}」の達成履歴を表示`}
-                                    onPress={() => { if (isScreenCurrent()) setHistoryId(item.habit.id); }}
-                                    style={{ flex: 1 }}
-                                >
-                                    <View style={ui.wrap}>
-                                        <Text
-                                            style={[
-                                                s.name,
-                                                {
-                                                    textDecorationLine: done
-                                                        ? 'line-through'
-                                                        : 'none',
-                                                },
-                                            ]}
-                                        >
-                                            {item.habit.name}
-                                        </Text>
-                                        {item.streak > 0 && (
-                                            <Text
-                                                style={[
-                                                    s.badge,
-                                                    {
-                                                        color: p.accent.gold,
-                                                        backgroundColor:
-                                                            p.bg.secondary,
-                                                        borderColor:
-                                                            p.border.default,
-                                                        borderWidth: 1,
-                                                        borderRadius: 20,
-                                                    },
-                                                ]}
-                                            >
-                                                🔥 {item.streak}日連続
-                                            </Text>
-                                        )}
-                                        {item.rate !== null && (
-                                            <Text
-                                                style={[
-                                                    s.badge,
-                                                    {
-                                                        color: p.accent.emerald,
-                                                        backgroundColor:
-                                                            p.bg.secondary,
-                                                        borderColor:
-                                                            p.border.default,
-                                                        borderWidth: 1,
-                                                        borderRadius: 20,
-                                                    },
-                                                ]}
-                                            >
-                                                📊 {item.rate}%
-                                            </Text>
-                                        )}
-                                    </View>
-                                    {record?.memo && (
-                                        <View
-                                            style={[ui.row, { marginTop: 2 }]}
-                                        >
-                                            <MessageSquare
-                                                size={10}
-                                                color={p.text.muted}
-                                            />
-                                            <Text
-                                                style={{
-                                                    fontSize: 11,
-                                                    color: p.text.muted,
-                                                    flex: 1,
-                                                }}
-                                            >
-                                                {record.memo}
-                                            </Text>
+                                <View style={[listStyles.cardMain, compact && listStyles.compactMain]}>
+                                    <Pressable
+                                        accessibilityRole="checkbox"
+                                        accessibilityState={{ checked: done }}
+                                        accessibilityLabel={`${item.habit.name}を${done ? '未達成' : '達成'}にする`}
+                                        onPress={completionAction(item.habit)}
+                                        disabled={!store.hasHydrated}
+                                        hitSlop={compact ? undefined : 6}
+                                        style={compact ? listStyles.completionTarget : undefined}
+                                    >
+                                        <View style={[
+                                            s.checkbox,
+                                            {
+                                                borderRadius: 10,
+                                                borderColor: done
+                                                    ? section.category.color
+                                                    : p.accent.secondary,
+                                                backgroundColor: done
+                                                    ? section.category.color
+                                                    : 'transparent',
+                                            },
+                                        ]}>
+                                            {done && <Check size={12} color="#fff" accessible={false} />}
                                         </View>
-                                    )}
-                                </Pressable>
-                                <View style={ui.row}>
-                                    <ChevronRight
-                                        size={16}
-                                        color={p.text.muted}
-                                    />
+                                    </Pressable>
+                                    <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`「${item.habit.name}」の達成履歴を表示`}
+                                        onPress={() => { if (isScreenCurrent()) setHistoryId(item.habit.id); }}
+                                        style={[ui.row, listStyles.details, compact && listStyles.topAligned]}
+                                    >
+                                        <View style={listStyles.details}>
+                                            <View style={ui.wrap}>
+                                                <Text
+                                                    style={[
+                                                        s.name,
+                                                        listStyles.detailText,
+                                                        compact && listStyles.compactName,
+                                                        {
+                                                            textDecorationLine: done
+                                                                ? 'line-through'
+                                                                : 'none',
+                                                        },
+                                                    ]}
+                                                >
+                                                    {item.habit.name}
+                                                </Text>
+                                                {item.streak > 0 && (
+                                                    <Text
+                                                        style={[
+                                                            s.badge,
+                                                            listStyles.detailText,
+                                                            {
+                                                                color: p.accent.gold,
+                                                                backgroundColor:
+                                                                    p.bg.secondary,
+                                                                borderColor:
+                                                                    p.border.default,
+                                                                borderWidth: 1,
+                                                                borderRadius: 20,
+                                                            },
+                                                        ]}
+                                                    >
+                                                        🔥 {item.streak}日連続
+                                                    </Text>
+                                                )}
+                                                {item.rate !== null && (
+                                                    <Text
+                                                        style={[
+                                                            s.badge,
+                                                            listStyles.detailText,
+                                                            {
+                                                                color: p.accent.emerald,
+                                                                backgroundColor:
+                                                                    p.bg.secondary,
+                                                                borderColor:
+                                                                    p.border.default,
+                                                                borderWidth: 1,
+                                                                borderRadius: 20,
+                                                            },
+                                                        ]}
+                                                    >
+                                                        📊 {item.rate}%
+                                                    </Text>
+                                                )}
+                                            </View>
+                                            {record?.memo && (
+                                                <View
+                                                    style={[ui.row, { marginTop: 2 }]}
+                                                >
+                                                    <MessageSquare
+                                                        size={10}
+                                                        color={p.text.muted}
+                                                    />
+                                                    <Text
+                                                        style={{
+                                                            fontSize: 11,
+                                                            color: p.text.secondary,
+                                                            flex: 1,
+                                                        }}
+                                                    >
+                                                        {record.memo}
+                                                    </Text>
+                                                </View>
+                                            )}
+                                        </View>
+                                        <ChevronRight size={16} color={p.text.muted} accessible={false} />
+                                    </Pressable>
+                                </View>
+                                <View style={compact && listStyles.compactAction}>
                                     <IconButton
                                         icon={Trash2}
+                                        size={compact ? 44 : undefined}
                                         label={`「${item.habit.name}」を削除`}
                                         color={p.text.danger}
                                         onPress={() => requestDeleteHabit(item.habit)}

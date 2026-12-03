@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({ enqueue: vi.fn(async (..._args: unknown[]) => 
     restConfirm: () => {}, restCancel: () => {}, nativeAdd: () => {}, nativeCancel: () => {},
     presses: new Map<string, () => void>(), blur: () => {}, focus: () => {},
     blurEffects: new Set<() => void>(), focusEffects: new Set<() => void>(),
+    dimensions: { width: 402, height: 874, fontScale: 1 },
     appState: 'active', appListeners: new Set<() => void>(),
     capture: (value: unknown) => {
         if (!value || typeof value !== 'object') return;
@@ -61,19 +62,26 @@ vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }), useFocusEf
 vi.mock('lucide-react-native', () => import('lucide-react'));
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: { children?: ReactNode }) => createElement('div', {}, children) }));
 vi.mock('react-native', () => {
-    type Props = { children?: ReactNode; onPress?: () => void; disabled?: boolean; accessibilityLabel?: string; accessibilityRole?: string; accessibilityValue?: { now?: number }; testID?: string };
-    const box = ({ children, accessibilityRole, accessibilityLabel, accessibilityValue }: Props) => createElement('div', {
+    type Layout = { flexDirection?: string; maxWidth?: string; width?: number | string; height?: number; flexShrink?: number };
+    type Props = { style?: Layout | (Layout | false)[] | ((state: { pressed: boolean }) => Layout); children?: ReactNode; onPress?: () => void; disabled?: boolean; accessibilityLabel?: string; accessibilityRole?: string; accessibilityValue?: { now?: number }; testID?: string };
+    const layoutData = (style: Props['style']) => {
+        const value = typeof style === 'function' ? style({ pressed: false }) : Array.isArray(style) ? Object.assign({}, ...style) as Layout : style;
+        return { 'data-direction': value?.flexDirection, 'data-width': value?.width, 'data-height': value?.height,
+            'data-max-width': value?.maxWidth, 'data-shrink': value?.flexShrink };
+    };
+    const box = ({ children, accessibilityRole, accessibilityLabel, accessibilityValue, style }: Props) => createElement('div', {
+        ...layoutData(style),
         role: accessibilityRole, 'aria-label': accessibilityLabel, 'aria-valuenow': accessibilityValue?.now,
     }, children);
     return { AppState: { get currentState() { return mocks.appState; }, addEventListener: (_: string, listener: () => void) => {
         mocks.appListeners.add(listener); return { remove: () => mocks.appListeners.delete(listener) };
     } }, AccessibilityInfo: { announceForAccessibility: mocks.announce }, Alert: { alert: mocks.alert }, View: box, ScrollView: box, KeyboardAvoidingView: box, Modal: box,
-        Text: ({ children, accessibilityLabel, testID }: Props) => createElement('span', { 'aria-label': accessibilityLabel, 'data-testid': testID }, children),
+        Text: ({ children, accessibilityLabel, testID, style }: Props) => createElement('span', { 'aria-label': accessibilityLabel, 'data-testid': testID, ...layoutData(style) }, children),
         TextInput: ({ value, accessibilityLabel, placeholder, onChangeText }: { value?: string; accessibilityLabel?: string; placeholder?: string; onChangeText?: (value: string) => void }) =>
             createElement('input', { value, placeholder, 'aria-label': accessibilityLabel, onChange: (event) => onChangeText?.(event.target.value) }),
-        Pressable: ({ children, onPress, disabled, accessibilityLabel }: Props) => {
+        Pressable: ({ children, onPress, disabled, accessibilityLabel, style }: Props) => {
             if (accessibilityLabel && onPress) mocks.presses.set(accessibilityLabel, onPress);
-            return createElement('button', { onClick: onPress, disabled, 'aria-label': accessibilityLabel }, children);
+            return createElement('button', { onClick: onPress, disabled, 'aria-label': accessibilityLabel, ...layoutData(style) }, children);
         },
         SectionList: ({ ListHeaderComponent, sections, renderItem }: { ListHeaderComponent: ReactNode; sections: { data: { habit: Habit }[]; category: unknown }[];
             renderItem: (value: { item: { habit: Habit }; section: unknown }) => ReactNode }) => {
@@ -81,7 +89,7 @@ vi.mock('react-native', () => {
                 createElement('div', { key: item.habit.id }, renderItem({ item, section }))));
             return createElement('div', {}, createElement('div', { key: 'header' }, ListHeaderComponent), rows);
         },
-        Keyboard: { dismiss: vi.fn() }, Platform: { OS: 'ios' }, StyleSheet: { create: <T,>(value: T) => value },
+        Keyboard: { dismiss: vi.fn() }, Platform: { OS: 'ios' }, useWindowDimensions: () => mocks.dimensions, StyleSheet: { create: <T,>(value: T) => value },
     };
 });
 const nativeModule = '../../apps/mobile/src/screens/HabitsScreen';
@@ -105,6 +113,7 @@ beforeEach(async () => {
     resetAuthLifecycleHooks(); await notifyLogin('a'); vi.useFakeTimers(); vi.setSystemTime(new Date(`${DATE}T12:00:00+09:00`));
     vi.clearAllMocks(); mocks.presses.clear(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); localStorage.clear();
     mocks.appState = 'active'; mocks.appListeners.clear();
+    Object.assign(mocks.dimensions, { width: 402, fontScale: 1 });
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     useHabitStore.setState({ habits: habits(), dailyRecords: [], restDays: [], allCompleteRewardDates: [] });
     useMobileHabitStore.setState({ habits: habits(), records: [], restDays: [], rewardEligibleDates: [], hasHydrated: true });
@@ -438,3 +447,39 @@ for (const platform of ['web', 'native'] as const) {
         }
     });
 }
+
+
+describe('Mobileの習慣カードと拡大文字', () => {
+    it.each([[402, 1, false], [320, 1, true], [402, 2, true]] as const)(
+        '幅%s・文字倍率%sで名前とメモを表示し、習慣の操作を維持する',
+        (width, fontScale, compact) => {
+            const name = '朝の読書で気づいたことをまとめて、昼休みに見直す';
+            const memo = '第3章の例題で気になったところを、明日ノートに書き出す';
+            Object.assign(mocks.dimensions, { width, fontScale });
+            useMobileHabitStore.setState({ habits: [{ ...habit(), name }], records: [{ ...record(), date: '2026-10-18' }, { ...record(), completed: false, memo }] });
+            act(() => root!.render(createElement(HabitsScreen)));
+
+            const complete = button(name + 'を達成にする');
+            const history = button('「' + name + '」の達成履歴を表示');
+            const deleteButton = button('「' + name + '」を削除');
+            expect(deleteButton.parentElement?.parentElement?.dataset.direction).toBe(compact ? 'column' : 'row');
+            expect(complete.dataset.width).toBe(compact ? '44' : undefined);
+            expect(deleteButton.dataset.height).toBe(compact ? '44' : '28');
+            const nameText = [...history.querySelectorAll('span')].find((label) => label.textContent === name);
+            expect(nameText?.dataset.width).toBe(compact ? '100%' : undefined);
+            expect(nameText?.dataset.maxWidth).toBe('100%');
+            expect(history.textContent).toContain(memo);
+            expect(history.textContent).toContain('日連続');
+            expect(history.textContent).toContain('%');
+
+            act(() => history.click());
+            expect(host.textContent).toContain('過去180日の達成履歴');
+            press('閉じる');
+            act(() => deleteButton.click());
+            expect(mocks.alert).toHaveBeenCalledWith('習慣を削除しますか？', expect.stringContaining(name), expect.any(Array), expect.any(Object));
+            expect(useMobileHabitStore.getState().habits).toHaveLength(1);
+            act(() => complete.click());
+            expect(useMobileHabitStore.getState().records.find((item) => item.date === DATE)?.completed).toBe(true);
+        },
+    );
+});
