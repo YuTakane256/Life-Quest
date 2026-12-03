@@ -9,23 +9,33 @@ const mocks = vi.hoisted(() => ({ user: vi.fn(), pending: vi.fn(), approve: vi.f
     blurs: new Set<() => void>(), focuses: new Set<() => void>(), remove: vi.fn(),
     deleteText: (_value: string) => {}, deletePress: () => {},
     identities: new Set<(userId: string | null) => void>(), signIn: vi.fn(),
+    dimensions: { width: 402, height: 874, fontScale: 1 },
 }));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: {
     getItem: vi.fn(async () => null), setItem: vi.fn(async () => undefined), getAllKeys: vi.fn(async () => []),
 } }));
 vi.mock('react-native', async () => {
     const { createElement: element } = await import('react');
+    type LayoutStyle = { flexDirection?: 'row' | 'column'; height?: number; minHeight?: number; flexShrink?: number };
     type Props = { children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string;
+        accessibilityState?: { selected?: boolean }; style?: LayoutStyle | (LayoutStyle | false)[];
         onPress?: () => void; disabled?: boolean; value?: string; onChangeText?: (text: string) => void;
         automaticallyAdjustKeyboardInsets?: boolean; keyboardShouldPersistTaps?: string };
-    const box = ({ children }: Props) => element('div', null, children);
+    const box = ({ children, style }: Props) => element('div', {
+        'data-direction': Array.isArray(style) ? undefined : style?.flexDirection,
+        'data-shrink': Array.isArray(style) ? undefined : style?.flexShrink,
+    }, children);
     return { View: box, ScrollView: (props: Props) => element('div', {
         'data-keyboard-insets': props.automaticallyAdjustKeyboardInsets,
         'data-keyboard-taps': props.keyboardShouldPersistTaps,
     }, props.children), Text: ({ children }: Props) => element('span', null, children),
-        Pressable: ({ children, onPress, disabled, accessibilityLabel }: Props) => {
+        Pressable: ({ children, onPress, disabled, accessibilityLabel, accessibilityState, style }: Props) => {
             if (accessibilityLabel === 'アカウントを完全に削除する') mocks.deletePress = onPress!;
-            return element('button', { onClick: onPress, disabled, 'aria-label': accessibilityLabel }, children);
+            const layout: LayoutStyle = Array.isArray(style) ? Object.assign({}, ...style) : style ?? {};
+            return element('button', {
+                onClick: onPress, disabled, 'aria-label': accessibilityLabel,
+                'aria-checked': accessibilityState?.selected, 'data-height': layout.height, 'data-min-height': layout.minHeight,
+            }, children);
         },
         TextInput: ({ value, onChangeText, accessibilityLabel }: Props) => {
             if (accessibilityLabel === '退会確認文字') mocks.deleteText = onChangeText!;
@@ -34,7 +44,7 @@ vi.mock('react-native', async () => {
         Switch: ({ value, onValueChange, disabled, accessibilityLabel }: { value: boolean; onValueChange: (enabled: boolean) => void; disabled?: boolean; accessibilityLabel?: string }) => {
             mocks.toggle = onValueChange;
             return element('input', { type: 'checkbox', checked: value, disabled, 'aria-label': accessibilityLabel, onChange: (event) => onValueChange(event.target.checked) });
-        }, StyleSheet: { create: <T,>(styles: T) => styles } };
+        }, useWindowDimensions: () => mocks.dimensions, StyleSheet: { create: <T,>(styles: T) => styles } };
 });
 vi.mock('react-native-safe-area-context', async () => ({ SafeAreaView: ({ children }: { children: ReactNode }) => createElement('div', null, children) }));
 vi.mock('expo-router', () => ({ router: { push: vi.fn() }, useFocusEffect: (setup: () => (() => void) | undefined) => {
@@ -78,7 +88,8 @@ beforeEach(async () => {
     mocks.permission.mockReset().mockResolvedValue(true); mocks.enqueue.mockClear();
     mocks.signIn.mockReset().mockResolvedValue({ ok: false, message: '入力をご確認ください。' });
     mocks.remove.mockReset().mockResolvedValue({ ok: false, message: 'fixture: 未送信' });
-    useMobileSettingsStore.setState({ hasHydrated: true, notificationsEnabled: false });
+    Object.assign(mocks.dimensions, { width: 402, fontScale: 1 });
+    useMobileSettingsStore.setState({ hasHydrated: true, notificationsEnabled: false, themeMode: 'system', motionMode: 'system', habitReminderHour: 20 });
     await notifyLogin('a');
     container = document.createElement('div'); document.body.append(container); root = createRoot(container);
 });
@@ -151,6 +162,39 @@ describe('Mobileの認証フォーム', () => {
 
 function deferred() { let resolve!: (granted: boolean) => void; let reject!: () => void; const promise = new Promise<boolean>((yes, no) => { resolve = yes; reject = () => no(new Error('fixture')); }); return { promise, resolve, reject }; }
 const notificationSwitch = () => container.querySelector<HTMLInputElement>('[aria-label="習慣リマインダー通知"]')!;
+describe('Mobileの設定レイアウト', () => {
+    it.each([[402, 1, 'row'], [320, 1, 'column'], [402, 2, 'column']] as const)(
+        '幅%s、文字倍率%sでもテーマ・動き・通知時刻を選べる',
+        async (width, fontScale, direction) => {
+            Object.assign(mocks.dimensions, { width, fontScale });
+            await render();
+
+            const theme = button('ダークを選択');
+            const motion = button('減らすを選択');
+            const reminder = button('通知時刻を22時にする');
+            for (const control of [theme, motion]) {
+                expect(control.parentElement?.dataset.direction).toBe(direction);
+                expect(control.dataset.minHeight).toBe('44');
+            }
+            expect(reminder.dataset.height).toBeUndefined();
+            expect(reminder.dataset.minHeight).toBe('44');
+            const metric = Array.from(container.querySelectorAll('span')).find((label) => label.textContent === 'クラウド関連');
+            expect(metric?.parentElement?.parentElement?.dataset.direction).toBe(direction);
+            const reminderLabel = Array.from(container.querySelectorAll('span')).find((label) => label.textContent === '習慣リマインダー');
+            expect(reminderLabel?.parentElement?.dataset.shrink).toBe('1');
+
+            await act(async () => { theme.click(); motion.click(); reminder.click(); });
+            expect(theme.getAttribute('aria-checked')).toBe('true');
+            expect(motion.getAttribute('aria-checked')).toBe('true');
+            expect(reminder.getAttribute('aria-checked')).toBe('true');
+            expect(useMobileSettingsStore.getState()).toMatchObject({
+                themeMode: 'dark', motionMode: 'reduced', habitReminderHour: 22, notificationsEnabled: false,
+            });
+            expect(mocks.permission).not.toHaveBeenCalled();
+        },
+    );
+});
+
 describe('Mobile notification permission ownership', () => {
     it('StrictModeでも通常の許可・時刻・OFF操作を維持する', async () => {
         await act(async () => root.render(createElement(StrictMode, {}, createElement(SettingsScreen))));

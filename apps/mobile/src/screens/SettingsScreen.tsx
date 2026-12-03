@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { createAccountDeletionConfirmation } from '@life-quest/core/accountDeletion';
 import { captureAuthSessionGuard, subscribeAuthSessionScope } from '@life-quest/core/authLifecycle';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { LAYOUT_TOKENS, type ThemePalette } from '@life-quest/core/designTokens';
@@ -91,7 +91,9 @@ export default function SettingsScreen({ recoveryOnly = false }: { recoveryOnly?
     const setHabitReminderHour = useMobileSettingsStore((state) => state.setHabitReminderHour);
 
     const { palette } = usePalette();
-    const styles = useMemo(() => createStyles(palette), [palette]);
+    const { width, fontScale } = useWindowDimensions();
+    const compactControls = width < 360 || fontScale >= 1.5;
+    const styles = useMemo(() => createStyles(palette, compactControls), [palette, compactControls]);
 
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -672,7 +674,7 @@ function Metric({ label, value, styles }: { label: string; value: string; styles
     );
 }
 
-function createStyles(palette: ThemePalette) {
+function createStyles(palette: ThemePalette, compactControls: boolean) {
     return StyleSheet.create({
         safeArea: { flex: 1, backgroundColor: palette.bg.primary },
         scroll: { paddingBottom: 32 },
@@ -708,21 +710,31 @@ function createStyles(palette: ThemePalette) {
         authDivider: { color: palette.text.muted, fontSize: 12, textAlign: 'center' },
         message: { color: palette.text.secondary, fontSize: 12 },
         muted: { opacity: 0.45 },
-        segmented: { flexDirection: 'row', backgroundColor: palette.bg.secondary, borderRadius: 8, padding: 2 },
-        segment: { flex: 1, minHeight: 36, borderRadius: 7, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+        segmented: { flexDirection: compactControls ? 'column' : 'row', backgroundColor: palette.bg.secondary, borderRadius: 8, padding: 2 },
+        segment: {
+            flex: compactControls ? undefined : 1, minWidth: 0, minHeight: 44, borderRadius: 7,
+            alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 8,
+        },
         segmentActive: { backgroundColor: palette.accent.primary },
-        segmentText: { color: palette.text.muted, fontSize: 12, fontWeight: '800' },
+        segmentText: { textAlign: 'center', color: palette.text.secondary, fontSize: 12, fontWeight: '800' },
         segmentTextActive: { color: '#ffffff' },
         rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-        rowText: { gap: 2 },
+        rowText: { flexShrink: 1, minWidth: 0, gap: 2 },
         chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-        timeChip: { height: 34, minWidth: 64, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.bg.secondary, borderWidth: 1, borderColor: palette.border.default },
+        timeChip: {
+            minHeight: 44, minWidth: 64, maxWidth: '100%', paddingVertical: 8, paddingHorizontal: 8, borderRadius: 8,
+            alignItems: 'center', justifyContent: 'center', backgroundColor: palette.bg.secondary, borderWidth: 1, borderColor: palette.border.default,
+        },
         timeChipActive: { borderColor: palette.border.active, backgroundColor: palette.bg.cardHover },
-        timeChipText: { color: palette.text.muted, fontSize: 12, fontWeight: '800' },
+        timeChipText: { color: palette.text.secondary, fontSize: 12, fontWeight: '800' },
         timeChipTextActive: { color: palette.text.primary },
-        metricGrid: { flexDirection: 'row', gap: 8 },
-        metric: { flex: 1, minHeight: 64, borderRadius: 8, backgroundColor: palette.bg.secondary, borderWidth: 1, borderColor: palette.border.default, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6 },
-        metricLabel: { color: palette.text.muted, fontSize: 10, fontWeight: '700' },
-        metricValue: { color: palette.text.primary, fontSize: 14, fontWeight: '800', marginTop: 4 },
+        metricGrid: { flexDirection: compactControls ? 'column' : 'row', gap: 8 },
+        metric: {
+            flex: compactControls ? undefined : 1, minWidth: 0, minHeight: 64, borderRadius: 8,
+            backgroundColor: palette.bg.secondary, borderWidth: 1, borderColor: palette.border.default,
+            justifyContent: 'center', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 8,
+        },
+        metricLabel: { textAlign: 'center', color: palette.text.secondary, fontSize: 10, fontWeight: '700' },
+        metricValue: { textAlign: 'center', color: palette.text.primary, fontSize: 14, fontWeight: '800', marginTop: 4 },
     });
 }
