@@ -694,6 +694,8 @@ export default function HabitsScreen() {
                     <HabitHistory
                         habit={history}
                         today={today}
+                        compact={compact}
+                        fontScale={fontScale}
                         onClose={() => setHistoryId(null)}
                     />
                 )}
@@ -702,13 +704,35 @@ export default function HabitsScreen() {
     );
 }
 
+const historyStyles = StyleSheet.create({
+    summary: { ...ui.row, alignItems: 'stretch' },
+    compactSummary: { flexDirection: 'column' },
+    metric: { flex: 1, minWidth: 0, padding: 12, borderRadius: 8 },
+    compactMetric: {
+        flex: 0,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        alignItems: 'baseline',
+        gap: 4,
+    },
+    calendar: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
+    gridScroll: { flex: 1, minWidth: 0 },
+    gridColumn: { gap: 4 },
+    weekday: { alignItems: 'center', justifyContent: 'center' },
+});
+
 function HabitHistory({
     habit,
     today,
+    compact,
+    fontScale,
     onClose,
 }: {
     habit: Habit;
     today: string;
+    compact: boolean;
+    fontScale: number;
     onClose: () => void;
 }) {
     const store = useMobileHabitStore();
@@ -744,12 +768,19 @@ function HabitHistory({
     }, [selectedDetail]);
     const padding = new Date(`${data.days[0].date}T00:00:00Z`).getUTCDay();
     const days = [...Array<null>(padding).fill(null), ...data.days];
+    const cellSize = Math.max(16, Math.ceil(12 * fontScale));
+    const cell = { width: cellSize, height: cellSize };
     return (
-        <Dialog title={habit.name} onClose={onClose} closeTargetSize={44}>
-            <Text style={{ color: p.text.muted, fontSize: 12 }}>
-                過去180日の達成履歴
-            </Text>
-            <View style={ui.row}>
+        <Dialog title="達成履歴" onClose={onClose} closeTargetSize={44}>
+            <View style={{ gap: 4 }}>
+                <Text accessibilityRole="header" style={{ color: p.text.primary, fontSize: 14, fontWeight: '700' }}>
+                    {habit.name}
+                </Text>
+                <Text style={{ color: p.text.secondary, fontSize: 12 }}>
+                    過去180日の達成履歴
+                </Text>
+            </View>
+            <View style={[historyStyles.summary, compact && historyStyles.compactSummary]}>
                 {[
                     ['達成', `${data.completedCount}日`],
                     ['達成率', `${data.completionRate ?? 0}%`],
@@ -760,14 +791,9 @@ function HabitHistory({
                 ].map(([label, value]) => (
                     <View
                         key={label}
-                        style={{
-                            flex: 1,
-                            backgroundColor: p.bg.secondary,
-                            padding: 12,
-                            borderRadius: 8,
-                        }}
+                        style={[historyStyles.metric, compact && historyStyles.compactMetric, { backgroundColor: p.bg.secondary }]}
                     >
-                        <Text style={{ color: p.text.muted, fontSize: 10 }}>
+                        <Text style={{ color: p.text.secondary, fontSize: 10 }}>
                             {label}
                         </Text>
                         <Text
@@ -782,77 +808,67 @@ function HabitHistory({
                     </View>
                 ))}
             </View>
-            <ScrollView
-                ref={historyScroll}
-                onContentSizeChange={() =>
-                    historyScroll.current?.scrollToEnd({ animated: false })
-                }
-                horizontal
-                showsHorizontalScrollIndicator
-                contentContainerStyle={{ gap: 4 }}
-            >
-                <View style={{ gap: 4 }}>
+            <View style={historyStyles.calendar}>
+                <View style={historyStyles.gridColumn}>
                     {['日', '月', '火', '水', '木', '金', '土'].map((label) => (
-                        <Text
-                            key={label}
-                            style={{
-                                fontSize: 9,
-                                height: 16,
-                                width: 16,
-                                color: p.text.muted,
-                            }}
-                        >
-                            {label}
-                        </Text>
+                        <View key={label} style={[cell, historyStyles.weekday]}>
+                            <Text style={{ fontSize: 9, color: p.text.secondary }}>{label}</Text>
+                        </View>
                     ))}
                 </View>
-                {Array.from(
-                    { length: Math.ceil(days.length / 7) },
-                    (_, week) => (
-                        <View key={week} style={{ gap: 4 }}>
-                            {days
-                                .slice(week * 7, week * 7 + 7)
-                                .map((day, index) =>
-                                    day ? (
-                                        <Pressable
-                                            key={day.date}
-                                            accessibilityRole="button"
-                                            accessibilityLabel={`${day.date}: ${labels[day.status]}`}
-                                            accessibilityState={{ selected: day.date === selectedDate }}
-                                            onPress={() => setSelectedDate(day.date)}
-                                            style={{
-                                                width: 16,
-                                                height: 16,
-                                                borderRadius: 3,
-                                                borderWidth: 1,
-                                                borderColor:
-                                                    day.status === 'completed'
-                                                        ? category.color
-                                                        : p.border.default,
-                                                backgroundColor:
-                                                    day.status === 'completed'
-                                                        ? category.color
-                                                        : day.status === 'rest'
-                                                          ? p.accent.sky
-                                                          : p.bg.secondary,
-                                                opacity:
-                                                    day.status ===
-                                                    'before-created'
-                                                        ? 0.35
-                                                        : 1,
-                                            }}
-                                        />
-                                    ) : (
-                                        <View
-                                            key={index}
-                                            style={{ width: 16, height: 16 }}
-                                        />
-                                    ),
-                                )}
-                        </View>
-                    ),
-                )}
-            </ScrollView>
+                <ScrollView
+                    ref={historyScroll}
+                    style={historyStyles.gridScroll}
+                    onContentSizeChange={() =>
+                        historyScroll.current?.scrollToEnd({ animated: false })
+                    }
+                    horizontal
+                    showsHorizontalScrollIndicator
+                    contentContainerStyle={{ gap: 4 }}
+                >
+                    {Array.from(
+                        { length: Math.ceil(days.length / 7) },
+                        (_, week) => (
+                            <View key={week} style={historyStyles.gridColumn}>
+                                {days
+                                    .slice(week * 7, week * 7 + 7)
+                                    .map((day, index) =>
+                                        day ? (
+                                            <Pressable
+                                                key={day.date}
+                                                accessibilityRole="button"
+                                                accessibilityLabel={`${day.date}: ${labels[day.status]}`}
+                                                accessibilityState={{ selected: day.date === selectedDate }}
+                                                onPress={() => setSelectedDate(day.date)}
+                                                style={[cell, {
+                                                    borderRadius: 3,
+                                                    borderWidth: 1,
+                                                    borderColor:
+                                                        day.status === 'completed'
+                                                            ? category.color
+                                                            : p.border.default,
+                                                    backgroundColor:
+                                                        day.status === 'completed'
+                                                            ? category.color
+                                                            : day.status === 'rest'
+                                                              ? p.accent.sky
+                                                              : p.bg.secondary,
+                                                    opacity:
+                                                        day.status ===
+                                                        'before-created'
+                                                            ? 0.35
+                                                            : 1,
+                                                }]}
+                                            />
+                                        ) : (
+                                            <View key={index} style={cell} />
+                                        ),
+                                    )}
+                            </View>
+                        ),
+                    )}
+                </ScrollView>
+            </View>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {([
                     ['履歴の前の日', '前の日', previousDate],

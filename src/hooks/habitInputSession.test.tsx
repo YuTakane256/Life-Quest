@@ -75,8 +75,8 @@ vi.mock('react-native', () => {
     }, children);
     return { AppState: { get currentState() { return mocks.appState; }, addEventListener: (_: string, listener: () => void) => {
         mocks.appListeners.add(listener); return { remove: () => mocks.appListeners.delete(listener) };
-    } }, AccessibilityInfo: { announceForAccessibility: mocks.announce }, Alert: { alert: mocks.alert }, View: box, ScrollView: box, KeyboardAvoidingView: box, Modal: box,
-        Text: ({ children, accessibilityLabel, testID, style }: Props) => createElement('span', { 'aria-label': accessibilityLabel, 'data-testid': testID, ...layoutData(style) }, children),
+    } }, AccessibilityInfo: { announceForAccessibility: mocks.announce }, Alert: { alert: mocks.alert }, View: box, ScrollView: ({ children }: Props) => createElement('div', { 'data-scroll-area': true }, children), KeyboardAvoidingView: box, Modal: box,
+        Text: ({ children, accessibilityRole, accessibilityLabel, testID, style }: Props) => createElement('span', { role: accessibilityRole === 'header' ? 'heading' : undefined, 'aria-label': accessibilityLabel, 'data-testid': testID, ...layoutData(style) }, children),
         TextInput: ({ value, accessibilityLabel, placeholder, onChangeText }: { value?: string; accessibilityLabel?: string; placeholder?: string; onChangeText?: (value: string) => void }) =>
             createElement('input', { value, placeholder, 'aria-label': accessibilityLabel, onChange: (event) => onChangeText?.(event.target.value) }),
         Pressable: ({ children, onPress, disabled, accessibilityLabel, style }: Props) => {
@@ -480,6 +480,58 @@ describe('Mobileの習慣カードと拡大文字', () => {
             expect(useMobileHabitStore.getState().habits).toHaveLength(1);
             act(() => complete.click());
             expect(useMobileHabitStore.getState().records.find((item) => item.date === DATE)?.completed).toBe(true);
+        },
+    );
+});
+
+
+describe('Mobileの習慣履歴と拡大文字', () => {
+    const name = '朝の読書で気づいたことをまとめ、翌朝に見直す。'.repeat(7);
+    const memo = '文章の後半まで読めないと困るので、例題の手順を明日のために記録した。';
+    const openHistory = () => {
+        useMobileHabitStore.setState({ habits: [{ ...habit(), name }], records: [{ ...record(), memo }] });
+        act(() => root!.render(createElement(HabitsScreen)));
+        press('「' + name + '」の達成履歴を表示');
+    };
+
+    it('長い名前とメモだけがスクロールし、閉じる操作は常に外にある', () => {
+        Object.assign(mocks.dimensions, { fontScale: 3.2 });
+        openHistory();
+        const detail = host.querySelector('[data-testid="habit-history-day-detail"]')!;
+        const scrollArea = detail.closest('[data-scroll-area]')!;
+        const heading = [...host.querySelectorAll('[role="heading"]')].find((element) => element.textContent === '達成履歴');
+        expect(heading).toBeDefined();
+        expect(scrollArea.contains(heading!)).toBe(false);
+        expect(scrollArea.textContent).toContain(name);
+        const close = button('閉じる');
+        expect(close.dataset.height).toBe('44');
+        expect(scrollArea.contains(close)).toBe(false);
+        const before = useMobileHabitStore.getState().records;
+        press('履歴の今日');
+        expect(detail.textContent).toContain(memo);
+        press('履歴の前の日');
+        expect(detail.textContent).toContain('2026-10-18');
+        press('閉じる');
+        expect(host.querySelector('[data-testid="habit-history-day-detail"]')).toBeNull();
+        expect(useMobileHabitStore.getState().records).toBe(before);
+        expect(mocks.enqueue).not.toHaveBeenCalled();
+    });
+
+    it.each([[402, 1, 'row', 16], [320, 1, 'column', 16], [402, 3.2, 'column', 39]] as const)(
+        '幅%s・文字倍率%sで集計と曜日を適切な寸法で表示する',
+        (width, fontScale, direction, cellSize) => {
+            Object.assign(mocks.dimensions, { width, fontScale });
+            openHistory();
+            const scrollArea = host.querySelector('[data-testid="habit-history-day-detail"]')!.closest('[data-scroll-area]')!;
+            const metric = [...scrollArea.querySelectorAll('span')].find((label) => label.textContent === '達成率');
+            expect(metric?.parentElement?.parentElement?.dataset.direction).toBe(direction);
+            const grid = button(DATE + ': 達成').closest('[data-scroll-area]')!;
+            const weekday = [...scrollArea.querySelectorAll('span')].find((label) => label.textContent === '月');
+            expect(weekday).toBeDefined();
+            expect(grid.contains(weekday!)).toBe(false);
+            expect(weekday?.parentElement?.dataset.height).toBe(String(cellSize));
+            expect(button(DATE + ': 達成').dataset.height).toBe(String(cellSize));
+            expect(button(DATE + ': 達成').dataset.width).toBe(String(cellSize));
         },
     );
 });
