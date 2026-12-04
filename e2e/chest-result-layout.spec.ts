@@ -23,7 +23,11 @@ for (const theme of ['light', 'dark'] as const) {
             await page.goto('/character');
             await page.getByRole('button', { name: 'ログインボーナスを閉じる', exact: true }).click();
             await page.getByRole('button', { name: chest === 'blue' ? /青色の宝箱/ : /木の宝箱/ }).click();
-            await page.getByText('タップして開ける', { exact: true }).click();
+            const open = page.getByRole('button', { name: 'タップして開ける', exact: true });
+            await expect(open).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(open).toBeFocused();
+            await page.keyboard.press('Enter');
 
             const dialog = page.getByRole('dialog');
             const close = dialog.getByRole('button', { name: chest === 'blue' ? '閉じる' : 'インベントリに追加', exact: true });
@@ -37,8 +41,6 @@ for (const theme of ['light', 'dark'] as const) {
             const corner = page.getByRole('button', { name: '宝箱の演出を閉じる', exact: true });
             const cornerBefore = await visibleButtonBox(corner);
             const reward = dialog.getByRole('region', { name: '宝箱の獲得内容' });
-            await corner.focus();
-            await page.keyboard.press('Tab');
             await expect(reward).toBeFocused();
             await expect.poll(() => reward.evaluate((area) => area.scrollHeight - area.clientHeight)).toBeGreaterThan(0);
             await page.keyboard.press('End');
@@ -51,15 +53,24 @@ for (const theme of ['light', 'dark'] as const) {
             expect(await corner.boundingBox()).toEqual(cornerBefore);
             if (chest === 'blue') expect(await battle.boundingBox()).toEqual(battleBefore);
             await page.screenshot({ path: testInfo.outputPath('result-reward.png') });
+            await page.keyboard.press('Shift+Tab');
+            await expect(corner).toBeFocused();
+            await page.keyboard.press('Shift+Tab');
+            await expect(close).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(corner).toBeFocused();
 
             const receipt = await page.evaluate(() => localStorage.getItem('quest-board-game'));
             if (chest === 'blue' && theme === 'dark') {
                 await battle.click();
                 await expect(page).toHaveURL(/\/map$/);
             } else {
-                await close.click();
+                await page.keyboard.press('Shift+Tab');
+                await expect(close).toBeFocused();
+                await page.keyboard.press('Enter');
             }
             await expect(dialog).toHaveCount(0);
+            await expect(page.getByRole('main')).toBeFocused();
             expect(await page.evaluate(() => localStorage.getItem('quest-board-game'))).toBe(receipt);
         });
     }

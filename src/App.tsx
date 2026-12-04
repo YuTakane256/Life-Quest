@@ -90,7 +90,7 @@ function App() {
                                 <BattleStartProvider>
                                     <ThemeController />
                                     <div className="app-shell flex flex-col relative">
-                                        <main className="app-main flex-1">
+                                        <main tabIndex={-1} className="app-main flex-1 focus:outline-none">
                                             <Suspense fallback={<RouteLoading />}>
                                                 <Routes>
                                                     <Route path="/" element={<Navigate to="/tasks" replace />} />

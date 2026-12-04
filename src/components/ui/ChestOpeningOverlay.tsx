@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { X, Swords } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useGameStore } from '../../stores/useGameStore';
@@ -62,6 +62,10 @@ export function ChestOpeningOverlay() {
     const [canDismiss, setCanDismiss] = useState(false);
     const [visible, setVisible] = useState(false);
     const { schedule, isCurrent, active } = useRewardEventTimers(pendingChestReveal, getChestReveal);
+    const overlay = useRef<HTMLDivElement>(null);
+    const openButton = useRef<HTMLButtonElement>(null);
+    const rewardContent = useRef<HTMLDivElement>(null);
+    const isOpen = Boolean(pendingChestReveal && visible && active);
 
     // 装備のレアリティ（starter なら legendary 相当の派手さで扱う）
     const effectiveRarity: Rarity | null = pendingChestReveal?.equipment?.rarity ?? null;
@@ -130,9 +134,29 @@ export function ChestOpeningOverlay() {
         schedule(() => navigate('/map'), 100);
     }, [handleDismiss, navigate, schedule]);
 
-    useModalEscape(Boolean(pendingChestReveal && visible && phase === 'revealed' && canDismiss), handleDismiss);
+    useModalEscape(isOpen && phase === 'revealed' && canDismiss, handleDismiss);
 
-    if (!pendingChestReveal || !visible || !active) return null;
+    useLayoutEffect(() => {
+        if (!isOpen) return;
+        const opener = document.activeElement;
+        const currentOverlay = overlay.current;
+        return () => {
+            const focused = document.activeElement;
+            if (focused !== document.body && !currentOverlay?.contains(focused)) return;
+            const target = opener instanceof HTMLElement && opener !== document.body && opener.isConnected
+                ? opener
+                : document.querySelector<HTMLElement>('main[tabindex="-1"]');
+            target?.focus({ preventScroll: true });
+        };
+    }, [isOpen]);
+
+    useLayoutEffect(() => {
+        if (!isOpen) return;
+        const target = phase === 'idle' ? openButton.current : phase === 'revealed' ? rewardContent.current : overlay.current;
+        target?.focus({ preventScroll: true });
+    }, [isOpen, phase]);
+
+    if (!pendingChestReveal || !isOpen) return null;
 
     const { equipment, label, chestType, isStarterCharacter } = pendingChestReveal;
     const titleId = 'chest-opening-overlay-title';
@@ -144,13 +168,20 @@ export function ChestOpeningOverlay() {
 
     return (
         <div
-            className="fixed inset-0 z-[310] flex h-dvh w-dvw items-center justify-center px-[16px] animate-levelup-overlay"
+            ref={overlay}
+            tabIndex={-1}
+            role={phase === 'revealed' ? undefined : 'dialog'}
+            aria-label={phase === 'revealed' ? undefined : label}
+            aria-modal={phase === 'revealed' ? undefined : true}
+            aria-busy={phase === 'revealing' || undefined}
+            className="fixed inset-0 z-[310] flex h-dvh w-dvw items-center justify-center px-[16px] outline-none animate-levelup-overlay"
             style={{
                 backgroundColor: 'rgba(0, 0, 0, 0.82)',
                 paddingTop: 'max(12px, env(safe-area-inset-top))',
                 paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
             }}
             onClick={handleAdvance}
+            onKeyDown={keepChestFocus}
         >
             {/* 背後の放射状ライト（revealing/revealed フェーズ） */}
             {phase !== 'idle' && (
@@ -213,6 +244,7 @@ export function ChestOpeningOverlay() {
                         {label}
                     </p>
                     <button
+                        ref={openButton}
                         type="button"
                         className="mt-[4px] min-h-[44px] rounded-xl px-[12px] text-sm [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-[#f1f5f9] animate-fade-in"
                         style={{ color: '#cbd5e1' }}
@@ -261,6 +293,7 @@ export function ChestOpeningOverlay() {
                         </button>
                     </div>
                     <div
+                        ref={rewardContent}
                         role="region"
                         aria-label="宝箱の獲得内容"
                         tabIndex={0}
@@ -361,6 +394,17 @@ export function ChestOpeningOverlay() {
             )}
         </div>
     );
+}
+
+function keepChestFocus(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Tab' || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]'));
+    if (items.length === 0) return;
+    const current = items.findIndex((item) => item === document.activeElement);
+    const direction = event.shiftKey ? -1 : 1;
+    const next = current === -1 ? (event.shiftKey ? items.length - 1 : 0) : (current + direction + items.length) % items.length;
+    items[next]?.focus({ preventScroll: true });
 }
 
 function StatRow({ icon, label, value }: { icon: string; label: string; value: string }) {
