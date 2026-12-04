@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { X, Swords } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useGameStore } from '../../stores/useGameStore';
@@ -62,6 +62,10 @@ export function ChestOpeningOverlay() {
     const [canDismiss, setCanDismiss] = useState(false);
     const [visible, setVisible] = useState(false);
     const { schedule, isCurrent, active } = useRewardEventTimers(pendingChestReveal, getChestReveal);
+    const overlay = useRef<HTMLDivElement>(null);
+    const openButton = useRef<HTMLButtonElement>(null);
+    const rewardContent = useRef<HTMLDivElement>(null);
+    const isOpen = Boolean(pendingChestReveal && visible && active);
 
     // 装備のレアリティ（starter なら legendary 相当の派手さで扱う）
     const effectiveRarity: Rarity | null = pendingChestReveal?.equipment?.rarity ?? null;
@@ -130,34 +134,55 @@ export function ChestOpeningOverlay() {
         schedule(() => navigate('/map'), 100);
     }, [handleDismiss, navigate, schedule]);
 
-    useModalEscape(Boolean(pendingChestReveal && visible && phase === 'revealed' && canDismiss), handleDismiss);
+    useModalEscape(isOpen && phase === 'revealed' && canDismiss, handleDismiss);
 
-    if (!pendingChestReveal || !visible || !active) return null;
+    useLayoutEffect(() => {
+        if (!isOpen) return;
+        const opener = document.activeElement;
+        const currentOverlay = overlay.current;
+        return () => {
+            const focused = document.activeElement;
+            if (focused !== document.body && !currentOverlay?.contains(focused)) return;
+            const target = opener instanceof HTMLElement && opener !== document.body && opener.isConnected
+                ? opener
+                : document.querySelector<HTMLElement>('main[tabindex="-1"]');
+            target?.focus({ preventScroll: true });
+        };
+    }, [isOpen]);
+
+    useLayoutEffect(() => {
+        if (!isOpen) return;
+        const target = phase === 'idle' ? openButton.current : phase === 'revealed' ? rewardContent.current : overlay.current;
+        target?.focus({ preventScroll: true });
+    }, [isOpen, phase]);
+
+    if (!pendingChestReveal || !isOpen) return null;
 
     const { equipment, label, chestType, isStarterCharacter } = pendingChestReveal;
     const titleId = 'chest-opening-overlay-title';
+    const starter = isStarterCharacter && equipment === null;
+    const actionClass = 'min-h-[44px] w-full rounded-xl px-[12px] py-[8px] [overflow-wrap:anywhere] disabled:opacity-50';
 
     const chestImage = CHEST_IMAGES[chestType] || CHEST_FALLBACK_IMAGE;
     const heroAvatar = characterAvatar === 'male' ? heroMaleImg : heroImg;
 
     return (
         <div
-            className="fixed inset-0 z-[310] flex items-center justify-center animate-levelup-overlay"
-            style={{ backgroundColor: 'rgba(0, 0, 0, 0.82)' }}
+            ref={overlay}
+            tabIndex={-1}
+            role={phase === 'revealed' ? undefined : 'dialog'}
+            aria-label={phase === 'revealed' ? undefined : label}
+            aria-modal={phase === 'revealed' ? undefined : true}
+            aria-busy={phase === 'revealing' || undefined}
+            className="fixed inset-0 z-[310] flex h-dvh w-dvw items-center justify-center px-[16px] outline-none animate-levelup-overlay"
+            style={{
+                backgroundColor: 'rgba(0, 0, 0, 0.82)',
+                paddingTop: 'max(12px, env(safe-area-inset-top))',
+                paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
+            }}
             onClick={handleAdvance}
+            onKeyDown={keepChestFocus}
         >
-            {/* 閉じるボタン（revealed && canDismiss でのみ表示） */}
-            {phase === 'revealed' && canDismiss && (
-                <button
-                    onClick={(e) => { e.stopPropagation(); handleDismiss(); }}
-                    className="absolute top-4 right-4 p-2 rounded-lg opacity-70 hover:opacity-100 transition-opacity z-10"
-                    style={{ color: 'var(--color-text-muted)', backgroundColor: 'rgba(0,0,0,0.4)' }}
-                    aria-label="閉じる"
-                >
-                    <X size={20} />
-                </button>
-            )}
-
             {/* 背後の放射状ライト（revealing/revealed フェーズ） */}
             {phase !== 'idle' && (
                 <div
@@ -198,7 +223,7 @@ export function ChestOpeningOverlay() {
 
             {/* Phase 1: idle — 揺れる宝箱とプロンプト */}
             {phase === 'idle' && (
-                <div className="relative flex flex-col items-center px-6">
+                <div className="relative flex w-full max-w-sm flex-col items-center text-center">
                     <div
                         className="absolute inset-0 -m-12 rounded-full pointer-events-none"
                         style={{
@@ -209,21 +234,24 @@ export function ChestOpeningOverlay() {
                     <img
                         src={chestImage}
                         alt={label}
-                        className="w-48 h-48 object-contain animate-chest-idle animate-pulse-glow relative"
+                        className="relative size-[min(192px,40dvh)] object-contain animate-chest-idle animate-pulse-glow"
                         draggable={false}
                     />
                     <p
-                        className="mt-8 text-lg font-bold animate-fade-in"
+                        className="mt-[min(32px,4dvh)] text-lg font-bold [overflow-wrap:anywhere] animate-fade-in"
                         style={{ color: '#f1f5f9', textShadow: `0 0 16px ${accentColor}` }}
                     >
                         {label}
                     </p>
-                    <p
-                        className="mt-2 text-sm animate-fade-in"
+                    <button
+                        ref={openButton}
+                        type="button"
+                        className="mt-[4px] min-h-[44px] rounded-xl px-[12px] text-sm [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-[#f1f5f9] animate-fade-in"
                         style={{ color: '#cbd5e1' }}
+                        onClick={(event) => { event.stopPropagation(); handleAdvance(); }}
                     >
                         タップして開ける
-                    </p>
+                    </button>
                 </div>
             )}
 
@@ -233,7 +261,7 @@ export function ChestOpeningOverlay() {
                     <img
                         src={chestImage}
                         alt={label}
-                        className="w-48 h-48 object-contain animate-chest-burst"
+                        className="size-[min(192px,40dvh)] object-contain animate-chest-burst"
                         draggable={false}
                     />
                 </div>
@@ -245,128 +273,144 @@ export function ChestOpeningOverlay() {
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby={titleId}
-                    className="relative px-7 py-8 rounded-3xl mx-4 max-w-sm w-full text-center animate-item-reveal"
+                    className="relative flex max-h-full w-full max-w-sm flex-col overflow-hidden rounded-3xl text-center animate-item-reveal"
                     style={{
                         backgroundColor: 'var(--color-bg-card)',
                         border: `2px solid ${accentColor}`,
                         boxShadow: `0 0 60px ${accentColor}66`,
                     }}
-                    onClick={(e) => e.stopPropagation()}
+                    onClick={(event) => event.stopPropagation()}
                 >
-                    {/* スターターキャラ（青宝箱） */}
-                    {isStarterCharacter && equipment === null && (
-                        <>
-                            <div className="flex justify-center mb-3">
-                                <div
-                                    className="w-24 h-24 rounded-xl overflow-hidden"
-                                    style={{ background: 'linear-gradient(135deg, var(--color-accent-primary), var(--color-accent-secondary))' }}
-                                >
-                                    <img src={heroAvatar} alt="Hero" className="w-full h-full object-cover" />
+                    <div className="flex shrink-0 justify-end px-[12px] pt-[8px]">
+                        <button
+                            type="button"
+                            disabled={!canDismiss}
+                            onClick={handleDismiss}
+                            className={`flex size-[44px] items-center justify-center rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-secondary)] ${!canDismiss ? 'invisible' : ''}`}
+                            aria-label="宝箱の演出を閉じる"
+                        >
+                            <X size={20} />
+                        </button>
+                    </div>
+                    <div
+                        ref={rewardContent}
+                        role="region"
+                        aria-label="宝箱の獲得内容"
+                        tabIndex={0}
+                        className="min-h-0 overflow-y-auto overscroll-contain px-[16px] pb-[8px] [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent-gold)] sm:px-7"
+                    >
+                        {starter && (
+                            <>
+                                <div className="mb-3 flex justify-center">
+                                    <div
+                                        className="size-[96px] overflow-hidden rounded-xl"
+                                        style={{ background: 'linear-gradient(135deg, var(--color-accent-primary), var(--color-accent-secondary))' }}
+                                    >
+                                        <img src={heroAvatar} alt="解放したキャラクター" className="size-full object-cover" />
+                                    </div>
                                 </div>
-                            </div>
-                            <h2
-                                id={titleId}
-                                className="text-2xl font-black mb-1"
-                                style={{ color: accentColor, textShadow: `0 0 12px ${accentColor}` }}
-                            >
-                                キャラクター解放！
-                            </h2>
-                            <p className="text-sm mb-5" style={{ color: 'var(--color-text-secondary)' }}>
-                                バトルが解放されました
-                            </p>
-                            <div className="flex flex-col gap-2">
-                                <button
-                                    onClick={handleGoToBattle}
-                                    className="w-full py-3 rounded-xl text-base font-bold flex items-center justify-center gap-2 transition-transform active:scale-95"
-                                    style={{ backgroundColor: 'var(--color-accent-primary)', color: 'white' }}
+                                <h2
+                                    id={titleId}
+                                    className="mb-1 text-2xl font-black"
+                                    style={{ color: accentColor, textShadow: `0 0 12px ${accentColor}` }}
                                 >
-                                    <Swords size={18} /> バトルへ
-                                </button>
-                                <button
-                                    onClick={handleDismiss}
-                                    disabled={!canDismiss}
-                                    className="w-full py-2.5 rounded-xl text-sm transition-opacity disabled:opacity-50"
-                                    style={{ backgroundColor: 'var(--color-bg-secondary)', color: 'var(--color-text-muted)' }}
-                                >
-                                    閉じる
-                                </button>
-                            </div>
-                        </>
-                    )}
-
-                    {/* 通常の装備獲得 */}
-                    {equipment && (
-                        <>
-                            <div className="flex justify-center mb-3">
-                                <div
-                                    className="w-24 h-24 rounded-xl flex items-center justify-center"
-                                    style={{ backgroundColor: `${accentColor}22`, border: `1px solid ${accentColor}66` }}
-                                >
-                                    {ITEM_IMAGES[equipment.templateId] ? (
-                                        <img
-                                            src={ITEM_IMAGES[equipment.templateId]}
-                                            alt={equipment.name}
-                                            className="w-20 h-20 object-contain drop-shadow"
-                                        />
-                                    ) : (
-                                        <span className="text-4xl">⚔️</span>
-                                    )}
+                                    キャラクター解放！
+                                </h2>
+                                <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                                    バトルが解放されました
+                                </p>
+                            </>
+                        )}
+                        {equipment && (
+                            <>
+                                <div className="mb-3 flex justify-center">
+                                    <div
+                                        className="flex size-[96px] items-center justify-center rounded-xl"
+                                        style={{ backgroundColor: `${accentColor}22`, border: `1px solid ${accentColor}66` }}
+                                    >
+                                        {ITEM_IMAGES[equipment.templateId] ? (
+                                            <img
+                                                src={ITEM_IMAGES[equipment.templateId]}
+                                                alt={equipment.name}
+                                                className="size-[80px] object-contain drop-shadow"
+                                            />
+                                        ) : (
+                                            <span className="text-4xl">⚔️</span>
+                                        )}
+                                    </div>
                                 </div>
-                            </div>
-                            <div
-                                className="inline-block px-3 py-0.5 rounded-full text-xs font-semibold mb-2"
-                                style={{ backgroundColor: `${accentColor}22`, color: accentColor, border: `1px solid ${accentColor}66` }}
-                            >
-                                {RARITY_LABELS[equipment.rarity]} · {SLOT_LABELS[equipment.slot]}
-                            </div>
-                            <h2
-                                id={titleId}
-                                className="text-2xl font-black mb-4"
-                                style={{ color: accentColor, textShadow: `0 0 12px ${accentColor}` }}
-                            >
-                                {equipment.name}
-                            </h2>
-                            <div className="flex flex-col gap-2 mb-4">
-                                {equipment.attackBonus > 0 && <StatRow icon="⚔️" label="攻撃" value={`+${equipment.attackBonus}`} />}
-                                {equipment.defenseBonus > 0 && <StatRow icon="🛡️" label="防御" value={`+${equipment.defenseBonus}`} />}
-                                {equipment.hpBonus > 0 && <StatRow icon="❤️" label="HP" value={`+${equipment.hpBonus}`} />}
-                            </div>
-                            <button
-                                onClick={handleDismiss}
-                                disabled={!canDismiss}
-                                className="w-full py-3 rounded-xl text-base font-bold transition-opacity active:scale-95 disabled:opacity-50"
-                                style={{ backgroundColor: 'var(--color-accent-primary)', color: 'white' }}
-                            >
-                                インベントリに追加
-                            </button>
-                        </>
-                    )}
-
-                    {/* 防御: 装備なし & スターターでもない（現状は発生しないが念のため） */}
-                    {!equipment && !isStarterCharacter && (
-                        <>
-                            <h2 id={titleId} className="text-xl font-bold mb-2" style={{ color: 'var(--color-text-muted)' }}>
+                                <div
+                                    className="mb-2 inline-block rounded-full px-3 py-0.5 text-xs font-semibold"
+                                    style={{ backgroundColor: `${accentColor}22`, color: accentColor, border: `1px solid ${accentColor}66` }}
+                                >
+                                    {RARITY_LABELS[equipment.rarity]} · {SLOT_LABELS[equipment.slot]}
+                                </div>
+                                <h2
+                                    id={titleId}
+                                    className="mb-4 text-2xl font-black"
+                                    style={{ color: accentColor, textShadow: `0 0 12px ${accentColor}` }}
+                                >
+                                    {equipment.name}
+                                </h2>
+                                <div className="flex flex-col gap-2">
+                                    {equipment.attackBonus > 0 && <StatRow icon="⚔️" label="攻撃" value={`+${equipment.attackBonus}`} />}
+                                    {equipment.defenseBonus > 0 && <StatRow icon="🛡️" label="防御" value={`+${equipment.defenseBonus}`} />}
+                                    {equipment.hpBonus > 0 && <StatRow icon="❤️" label="HP" value={`+${equipment.hpBonus}`} />}
+                                </div>
+                            </>
+                        )}
+                        {!equipment && !starter && (
+                            <h2 id={titleId} className="text-xl font-bold" style={{ color: 'var(--color-text-muted)' }}>
                                 ハズレ…
                             </h2>
+                        )}
+                    </div>
+                    <div className="flex shrink-0 flex-col gap-[8px] px-[16px] pb-[12px] pt-[8px] sm:px-7">
+                        {starter && (
                             <button
-                                onClick={handleDismiss}
-                                className="w-full py-2.5 rounded-xl text-sm"
-                                style={{ backgroundColor: 'var(--color-bg-secondary)', color: 'var(--color-text-muted)' }}
+                                type="button"
+                                onClick={handleGoToBattle}
+                                className={`${actionClass} flex items-center justify-center gap-2 text-base font-bold`}
+                                style={{ backgroundColor: 'var(--color-accent-primary)', color: 'white' }}
                             >
-                                閉じる
+                                <Swords size={18} className="shrink-0" aria-hidden="true" />
+                                <span>バトルへ</span>
                             </button>
-                        </>
-                    )}
+                        )}
+                        <button
+                            type="button"
+                            onClick={handleDismiss}
+                            disabled={(starter || Boolean(equipment)) && !canDismiss}
+                            className={`${actionClass} ${equipment ? 'text-base font-bold' : 'text-sm'}`}
+                            style={{
+                                backgroundColor: equipment ? 'var(--color-accent-primary)' : 'var(--color-bg-secondary)',
+                                color: equipment ? 'white' : 'var(--color-text-secondary)',
+                            }}
+                        >
+                            {equipment ? 'インベントリに追加' : '閉じる'}
+                        </button>
+                    </div>
                 </div>
             )}
         </div>
     );
 }
 
+function keepChestFocus(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Tab' || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]'));
+    if (items.length === 0) return;
+    const current = items.findIndex((item) => item === document.activeElement);
+    const direction = event.shiftKey ? -1 : 1;
+    const next = current === -1 ? (event.shiftKey ? items.length - 1 : 0) : (current + direction + items.length) % items.length;
+    items[next]?.focus({ preventScroll: true });
+}
+
 function StatRow({ icon, label, value }: { icon: string; label: string; value: string }) {
     return (
         <div
-            className="flex items-center justify-between px-4 py-2 rounded-xl"
+            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-xl px-[12px] py-[8px]"
             style={{ backgroundColor: 'var(--color-bg-secondary)' }}
         >
             <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>

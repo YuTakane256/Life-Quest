@@ -82,3 +82,16 @@ Web・Mobileとも画面の高さに収まるカードで、ログイン日数�
 | iOS最大文字・修正前 | iOS最大文字・修正後（先頭） | iOS最大文字・修正後（末尾） | iOSダーク・拡大文字 |
 | --- | --- | --- | --- |
 | ![画面外に続く報酬欄](screenshots/login-bonus-large-text/ios-light-max-before.png) | ![最大文字でも下に残る閉じるボタン](screenshots/login-bonus-large-text/ios-light-max-start.png) | ![特別報酬までスクロールした状態](screenshots/login-bonus-large-text/ios-light-max-reward.png) | ![ダークで折り返した特別報酬](screenshots/login-bonus-large-text/ios-dark-large.png) |
+
+## 宝箱の獲得画面の小画面・拡大文字
+
+WebとMobileでキャラクター解放や装備・能力値をスクロールし、「バトルへ」「閉じる」「インベントリに追加」はカード下部に置く。画面内から確認できるよう、Webの開封案内は押せるボタンにし、開封待ちと獲得画面でキーボードのフォーカスを宝箱内に移す。Tabで宝箱内の操作を選び、閉じると元の画面へ戻る。開封後の誤操作防止時間と報酬の付与・保存は既存処理を使う。
+
+匿名の `rewards` プロファイルを使い、Webの320×320 CSS px・ルート文字32pxで撮影した。修正後はTabキーで獲得内容に移動し、Endキーで詳細の末尾を表示した。
+
+| Webの状態 | 修正前 | 修正後 |
+| --- | --- | --- |
+| 青い宝箱・ライト | ![青い宝箱の獲得操作が画面外](screenshots/chest-result-large-text/web-starter-before.png) | ![バトルへ・閉じるが画面内](screenshots/chest-result-large-text/web-starter-after.png) |
+| 木の宝箱・ライト | ![装備の獲得操作が画面外](screenshots/chest-result-large-text/web-equipment-before.png) | ![攻撃力とインベントリに追加が画面内](screenshots/chest-result-large-text/web-equipment-after.png) |
+
+[木の宝箱・ダーク](screenshots/chest-result-large-text/web-equipment-dark.png)

@@ -160,6 +160,39 @@ describe('Mobile宝箱の表示だけの演出', () => {
         expect(text('木の宝箱')?.style.color).toBe('rgb(241, 245, 249)');
         expect(text('タップして開ける')?.style.color).toBe('rgb(203, 213, 225)');
     });
+    it.each([[402, 1], [320, 3.2]] as const)('幅%s・文字倍率%sで装備の内容だけをスクロールする', (width, fontScale) => {
+        Object.assign(mocks.dimensions, { width, fontScale });
+        const longName = '冒険の始まりを告げる長い名前の装備';
+        useMobileGameStore.setState({ pendingChestReveal: { ...event(), equipment: { ...equipment, name: longName } } });
+        mount();
+        click(button('宝箱を開ける')); advance(900);
+        const scroll = host.querySelector('[data-scroll-area]')!;
+        const action = button('インベントリに追加')!;
+        expect(scroll.textContent).toContain(longName);
+        expect(scroll.textContent).toContain(`+${equipment.attackBonus}`);
+        expect(scroll.getAttribute('data-shrink')).toBe('1');
+        expect(scroll.contains(action)).toBe(false);
+        expect(action.getAttribute('aria-disabled')).toBe('true');
+        advance(1500);
+        click(action);
+        expect(reveal()).toBeNull();
+    });
+
+    it('拡大文字でも青い宝箱の閉じるとバトルへが詳細の外に残る', () => {
+        Object.assign(mocks.dimensions, { width: 320, fontScale: 3.2 });
+        useMobileGameStore.setState({ pendingChestReveal: event('starter', true) });
+        mount(); open();
+        const scroll = host.querySelector('[data-scroll-area]')!;
+        expect(scroll.textContent).toContain('バトルが解放されました');
+        const close = button('閉じる')!;
+        const battle = button('バトルへ')!;
+        expect(scroll.contains(close)).toBe(false);
+        expect(scroll.contains(battle)).toBe(false);
+        click(battle);
+        expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/(tabs)/map');
+        expect(reveal()).toBeNull();
+    });
+
     it('開く→900ms演出→装備/能力値表示、1500ms待って閉じる。装備を再付与しない', () => {
         useMobileGameStore.setState({ equipment: [equipment], pendingChestReveal: event() }); mount();
         expect(host.textContent).toContain('タップして開ける');
