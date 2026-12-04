@@ -27,7 +27,7 @@ export function LoginBonusOverlay() {
             <SafeAreaView style={styles.backdrop}>
                 <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={dismiss} />
                 <View style={styles.card} accessibilityViewIsModal onAccessibilityEscape={dismiss}>
-                    <ScrollView style={styles.scroll} contentContainerStyle={styles.rewards}>
+                    <ScrollView key={pendingBonus.date} style={styles.scroll} contentContainerStyle={styles.rewards}>
                         <Text accessibilityRole="header" style={styles.title}>ログインボーナス</Text>
                         <Text style={styles.streak}>連続ログイン{pendingBonus.streak}日目</Text>
 

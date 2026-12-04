@@ -136,7 +136,7 @@ describe('Mobileログインボーナスの閉じる位置と所有者', () => {
         click(host.querySelector('[role="button"]:not([aria-label])'));
         expect(useMobileLoginBonusStore.getState().pendingBonus).toBeNull();
 
-        act(() => useMobileLoginBonusStore.setState({ pendingBonus: bonus() }));
+        act(() => { useMobileLoginBonusStore.setState({ pendingBonus: bonus() }); });
         click(host.querySelector('[aria-label="OS back"]'));
         expect(useMobileLoginBonusStore.getState().pendingBonus).toBeNull();
     });

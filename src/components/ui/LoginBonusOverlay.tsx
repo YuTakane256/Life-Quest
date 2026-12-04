@@ -95,7 +95,13 @@ export function LoginBonusOverlay() {
                         </button>
                     </div>
 
-                    <div className="min-h-0 overflow-y-auto overscroll-contain px-[16px] pb-[8px] sm:px-8">
+                    <div
+                        key={pendingBonus.date}
+                        role="region"
+                        aria-label="ログイン報酬"
+                        tabIndex={0}
+                        className="min-h-0 overflow-y-auto overscroll-contain px-[16px] pb-[8px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent-primary)] sm:px-8"
+                    >
                         <div className="mb-3 flex justify-center">
                             <Gift size={40} style={{ color: 'var(--color-accent-gold)' }} />
                         </div>

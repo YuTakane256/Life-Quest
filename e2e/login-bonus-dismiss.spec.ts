@@ -17,7 +17,6 @@ for (const theme of ['light', 'dark'] as const) {
     });
 }
 
-
 for (const theme of ['light', 'dark'] as const) {
     test(theme + ': a short enlarged viewport keeps the login bonus actions visible', async ({ page }, testInfo) => {
         const key = 'quest-board-login-bonus';
@@ -48,7 +47,17 @@ for (const theme of ['light', 'dark'] as const) {
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.x + box.width).toBeLessThanOrEqual(320);
         }
-        await reward.scrollIntoViewIfNeeded();
+        if (testInfo.project.use.isMobile) {
+            await reward.scrollIntoViewIfNeeded();
+        } else {
+            const rewards = dialog.getByRole('region', { name: 'ログイン報酬', exact: true });
+            await corner.focus();
+            await page.keyboard.press('Tab');
+            await expect(rewards).toBeFocused();
+            await page.keyboard.press('End');
+            await expect.poll(() => rewards.evaluate((area) => area.scrollHeight - area.clientHeight - area.scrollTop))
+                .toBeLessThanOrEqual(1);
+        }
         const rewardBox = (await reward.boundingBox())!;
         expect(rewardBox.y).toBeGreaterThanOrEqual(initialCorner.y + initialCorner.height);
         expect(rewardBox.y + rewardBox.height).toBeLessThanOrEqual(initialClose.y);
