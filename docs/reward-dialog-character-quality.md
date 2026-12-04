@@ -68,3 +68,17 @@ Android/物理端末、staging認証・実サーバーの再送、通常AsyncSto
 標準motionの実機での見え方はこの画像・DOMテストの合格とは別の確認事項。
 匿名progressionフローは新しい開封画面に追従させるが、既存データを消すため今回の端末では再実行しない。
 報酬イベントを全件順番に再生するキュー、独立インベントリ画面、レベルアップ演出全体は対象外。
+
+## ログインボーナスの小画面・拡大文字
+
+Web・Mobileとも画面の高さに収まるカードで、ログイン日数と報酬欄だけを縦スクロールする。下の「タップして閉じる」はスクロールの外に置き、Webの右上の閉じるボタンも動かさない。狭い幅や拡大文字では、XP・特別報酬のラベルと内容を折り返して表示する。受領記録と報酬は閉じる操作で変更しない。
+
+匿名の同じ7日目（50 XP・金の宝箱）を使用。Webは320×400 CSS px・ルート文字32px、iOSは402×874ptで撮影した。iOSの最大文字の末尾画像はスクロール位置を一時指定して取得した。
+
+| Webライト・修正前 | Webライト・修正後 | Webダーク・修正後 |
+| --- | --- | --- |
+| ![画面外に出た閉じるボタン](screenshots/login-bonus-large-text/web-light-before.png) | ![特別報酬と上下の閉じる操作](screenshots/login-bonus-large-text/web-light-after.png) | ![ダークで特別報酬を表示](screenshots/login-bonus-large-text/web-dark-after.png) |
+
+| iOS最大文字・修正前 | iOS最大文字・修正後（先頭） | iOS最大文字・修正後（末尾） | iOSダーク・拡大文字 |
+| --- | --- | --- | --- |
+| ![画面外に続く報酬欄](screenshots/login-bonus-large-text/ios-light-max-before.png) | ![最大文字でも下に残る閉じるボタン](screenshots/login-bonus-large-text/ios-light-max-start.png) | ![特別報酬までスクロールした状態](screenshots/login-bonus-large-text/ios-light-max-reward.png) | ![ダークで折り返した特別報酬](screenshots/login-bonus-large-text/ios-dark-large.png) |

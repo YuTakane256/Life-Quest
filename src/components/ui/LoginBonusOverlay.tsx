@@ -57,101 +57,106 @@ export function LoginBonusOverlay() {
 
     const titleId = 'login-bonus-overlay-title';
 
+    const rewardRowClass = 'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-xl px-[12px] py-[10px] [overflow-wrap:anywhere]';
+
     return (
         <>
             {banner}
             <div
-            className="fixed inset-0 z-[290] flex items-center justify-center animate-levelup-overlay"
-            style={{ backgroundColor: 'rgba(0, 0, 0, 0.7)' }}
-            onClick={handleDismiss}
-        >
-            <div
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby={titleId}
-                className="relative px-8 py-10 rounded-3xl mx-4 max-w-sm w-full text-center"
+                className="fixed inset-0 z-[290] flex items-center justify-center px-[16px] animate-levelup-overlay"
                 style={{
-                    backgroundColor: 'var(--color-bg-card)',
-                    border: '2px solid var(--color-accent-gold)',
-                    boxShadow: '0 0 60px rgba(245, 158, 11, 0.4)',
+                    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+                    paddingTop: 'max(16px, env(safe-area-inset-top))',
+                    paddingBottom: 'max(16px, env(safe-area-inset-bottom))',
                 }}
-                onClick={(e) => e.stopPropagation()}
+                onClick={handleDismiss}
             >
-                <button
-                    onClick={handleDismiss}
-                    className="absolute top-3 right-3 min-h-11 min-w-11 flex items-center justify-center rounded-lg opacity-60 hover:opacity-100 transition-opacity"
-                    style={{ color: 'var(--color-text-muted)' }}
-                    aria-label="閉じる"
-                >
-                    <X size={18} />
-                </button>
-
-                <div className="flex justify-center mb-3">
-                    <Gift size={40} style={{ color: 'var(--color-accent-gold)' }} />
-                </div>
-
-                <h2
-                    id={titleId}
-                    className="text-3xl font-black mb-2"
-                    style={{ color: 'var(--color-accent-gold)', letterSpacing: '0.04em' }}
-                >
-                    ログインボーナス
-                </h2>
-
                 <div
-                    className="flex items-center justify-center gap-1.5 text-base mb-5"
-                    style={{ color: 'var(--color-text-secondary)' }}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby={titleId}
+                    className="flex max-h-full w-full max-w-sm flex-col overflow-hidden rounded-3xl text-center"
+                    style={{
+                        backgroundColor: 'var(--color-bg-card)',
+                        border: '2px solid var(--color-accent-gold)',
+                        boxShadow: '0 0 60px rgba(245, 158, 11, 0.4)',
+                    }}
+                    onClick={(event) => event.stopPropagation()}
                 >
-                    <Flame size={18} style={{ color: 'var(--color-priority-high)' }} />
-                    <span>
-                        連続ログイン
-                        <span className="mx-1 font-bold" style={{ color: 'var(--color-accent-gold)' }}>
-                            {pendingBonus.streak}
-                        </span>
-                        日目
-                    </span>
-                </div>
-
-                <div className="flex flex-col gap-2">
-                    <div
-                        className="flex items-center justify-between px-4 py-2.5 rounded-xl"
-                        style={{ backgroundColor: 'var(--color-bg-secondary)' }}
-                    >
-                        <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                            ⭐ 経験値
-                        </span>
-                        <span
-                            className="text-base font-bold"
-                            style={{ color: 'var(--color-accent-emerald)' }}
+                    <div className="flex shrink-0 justify-end px-[12px] pt-[12px]">
+                        <button
+                            type="button"
+                            onClick={handleDismiss}
+                            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg opacity-60 transition-opacity hover:opacity-100"
+                            style={{ color: 'var(--color-text-muted)' }}
+                            aria-label="閉じる"
                         >
-                            +{pendingBonus.xp} XP
-                        </span>
+                            <X size={18} />
+                        </button>
                     </div>
 
-                    {pendingBonus.chestLabel && (
-                        <div
-                            className="flex items-center justify-between px-4 py-2.5 rounded-xl"
-                            style={{ backgroundColor: 'var(--color-bg-secondary)' }}
+                    <div className="min-h-0 overflow-y-auto overscroll-contain px-[16px] pb-[8px] sm:px-8">
+                        <div className="mb-3 flex justify-center">
+                            <Gift size={40} style={{ color: 'var(--color-accent-gold)' }} />
+                        </div>
+
+                        <h2
+                            id={titleId}
+                            className="mb-2 text-3xl font-black [overflow-wrap:anywhere]"
+                            style={{ color: 'var(--color-accent-gold)', letterSpacing: '0.04em' }}
                         >
-                            <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                                🎁 特別報酬
-                            </span>
-                            <span
-                                className="text-sm font-bold text-right"
-                                style={{ color: 'var(--color-accent-gold)' }}
-                            >
-                                {pendingBonus.chestLabel}
+                            ログインボーナス
+                        </h2>
+
+                        <div
+                            className="mb-5 flex items-center justify-center gap-1.5"
+                            style={{ color: 'var(--color-text-secondary)' }}
+                        >
+                            <Flame size={18} className="shrink-0" style={{ color: 'var(--color-priority-high)' }} />
+                            <span className="min-w-0 [overflow-wrap:anywhere]">
+                                連続ログイン
+                                <span className="mx-1 font-bold" style={{ color: 'var(--color-accent-gold)' }}>
+                                    {pendingBonus.streak}
+                                </span>
+                                日目
                             </span>
                         </div>
-                    )}
-                </div>
 
-                <button type="button" onClick={handleDismiss} aria-label="ログインボーナスを閉じる"
-                    className="mt-5 w-full min-h-11 rounded-xl px-4 py-3 text-sm"
-                    style={{ color: 'var(--color-text-secondary)', backgroundColor: 'var(--color-bg-secondary)' }}>
-                    タップして閉じる
-                </button>
-            </div>
+                        <div className="flex flex-col gap-2">
+                            <div className={rewardRowClass} style={{ backgroundColor: 'var(--color-bg-secondary)' }}>
+                                <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                                    ⭐ 経験値
+                                </span>
+                                <span className="text-base font-bold" style={{ color: 'var(--color-accent-emerald)' }}>
+                                    +{pendingBonus.xp} XP
+                                </span>
+                            </div>
+
+                            {pendingBonus.chestLabel && (
+                                <div className={rewardRowClass} style={{ backgroundColor: 'var(--color-bg-secondary)' }}>
+                                    <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                                        🎁 特別報酬
+                                    </span>
+                                    <span className="min-w-0 text-sm font-bold" style={{ color: 'var(--color-accent-gold)' }}>
+                                        {pendingBonus.chestLabel}
+                                    </span>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="shrink-0 px-[16px] pb-[16px] pt-[8px] sm:px-8">
+                        <button
+                            type="button"
+                            onClick={handleDismiss}
+                            aria-label="ログインボーナスを閉じる"
+                            className="min-h-[44px] w-full rounded-xl px-[12px] py-[8px] text-sm"
+                            style={{ color: 'var(--color-text-secondary)', backgroundColor: 'var(--color-bg-secondary)' }}
+                        >
+                            タップして閉じる
+                        </button>
+                    </div>
+                </div>
             </div>
         </>
     );

@@ -13,6 +13,7 @@ import { LoginBonusOverlay } from './LoginBonusOverlay';
 import { useCloudChestOpen, type UseCloudChestOpenResult } from '../hooks/useCloudChestOpen';
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), auth: vi.fn(), open: vi.fn(), animation: vi.fn(),
+    dimensions: { width: 402, height: 874, fontScale: 1 },
     theme: 'dark' as 'light' | 'dark', motionListeners: new Set<(value: boolean) => void>(), reduced: vi.fn(async () => false) }));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: {
     getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}),
@@ -24,22 +25,29 @@ vi.mock('../theme/usePalette', async () => {
     const { getMobileThemePalette } = await import('../theme/colors');
     return { usePalette: () => ({ palette: getMobileThemePalette(mocks.theme) }) };
 });
+vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: { children: ReactNode }) => createElement('div', {}, children) }));
 vi.mock('react-native', async () => {
     const { createElement } = await import('react');
     type Props = { children?: ReactNode; visible?: boolean; accessibilityLabel?: string; accessibilityRole?: string;
         disabled?: boolean; onPress?: (event: React.MouseEvent) => void; onRequestClose?: () => void;
-        style?: { minHeight?: number; color?: string }; source?: unknown };
-    const box = ({ children }: Props) => createElement('div', {}, children);
+        style?: Layout | (Layout | false)[]; source?: unknown };
+    type Layout = { minHeight?: number; color?: string; flexDirection?: string; flexShrink?: number; maxHeight?: string };
+    const layout = (style: Props['style']): Layout | undefined => Array.isArray(style) ? Object.assign({}, ...style) as Layout : style;
+    const box = ({ children, style }: Props) => createElement('div', {
+        'data-direction': layout(style)?.flexDirection, 'data-max-height': layout(style)?.maxHeight,
+    }, children);
     const animation = () => ({ start: mocks.animation, stop: vi.fn() });
     class Value { setValue() {} interpolate() { return '0deg'; } }
     return {
-        View: box, ScrollView: box, Text: ({ children, style }: Props) => createElement('span', { style: { color: style?.color } }, children),
+        View: box, useWindowDimensions: () => mocks.dimensions,
+        ScrollView: ({ children, style }: Props) => createElement('div', { 'data-scroll-area': true, 'data-shrink': layout(style)?.flexShrink }, children),
+        Text: ({ children, style }: Props) => createElement('span', { style: { color: layout(style)?.color } }, children),
         Image: ({ accessibilityLabel }: Props) => createElement('img', { alt: accessibilityLabel }),
         Modal: ({ visible, children, onRequestClose }: Props) => visible ? createElement('div', { role: 'dialog' },
             createElement('button', { 'aria-label': 'OS back', onClick: onRequestClose }), children) : null,
         Pressable: ({ children, accessibilityLabel, disabled, onPress, style }: Props) => createElement('div', {
             role: 'button', 'aria-label': accessibilityLabel, 'aria-disabled': disabled,
-            style: { minHeight: style?.minHeight }, onClick: disabled ? undefined : onPress,
+            style: { minHeight: layout(style)?.minHeight }, onClick: disabled ? undefined : onPress,
         }, children),
         StyleSheet: { create: <T>(value: T) => value, absoluteFill: {} },
         Animated: { Value, View: box, Image: ({ accessibilityLabel }: Props) => createElement('img', { alt: accessibilityLabel }),
@@ -76,6 +84,7 @@ function chest(overrides: Partial<ChestReward> = {}): ChestReward {
 beforeEach(async () => {
     resetAuthLifecycleHooks(); await notifyLogin('a');
     vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.clearAllMocks();
+    Object.assign(mocks.dimensions, { width: 402, height: 874, fontScale: 1 });
     mocks.theme = 'dark'; mocks.motionListeners.clear(); mocks.reduced.mockResolvedValue(false);
     mocks.auth.mockResolvedValue({ kind: 'authenticated', userId: 'a' });
     mocks.open.mockReset();
@@ -96,6 +105,40 @@ describe('Mobileログインボーナスの閉じる位置と所有者', () => {
         const close = button('ログインボーナスを閉じる')!;
         expect(close.textContent).toContain('タップして閉じる'); expect(close.style.minHeight).toBe('44px');
         click(close.querySelector('span')); expect(useMobileLoginBonusStore.getState().pendingBonus).toBeNull();
+    });
+    it.each([[402, 1, 'row'], [320, 1, 'column'], [402, 3.2, 'column']] as const)(
+        '幅%s・文字倍率%sでも報酬をスクロールでき、閉じる操作はその外に残る',
+        (width, fontScale, direction) => {
+            Object.assign(mocks.dimensions, { width, fontScale });
+            const chestLabel = '7日連続ログイン記念の金の宝箱';
+            const character = useMobileGameStore.getState().character;
+            useMobileLoginBonusStore.setState({ pendingBonus: { ...bonus(), streak: 7, chestLabel } });
+            mount(LoginBonusOverlay);
+            const scroll = host.querySelector('[data-scroll-area]')!;
+            expect(scroll).not.toBeNull();
+            expect(scroll.getAttribute('data-shrink')).toBe('1');
+            expect(scroll.parentElement?.dataset.maxHeight).toBe('100%');
+            expect(scroll.textContent).toContain(chestLabel);
+            const value = [...scroll.querySelectorAll('span')].find((text) => text.textContent === chestLabel);
+            expect(value?.parentElement?.dataset.direction).toBe(direction);
+            const close = button('ログインボーナスを閉じる')!;
+            expect(scroll.contains(close)).toBe(false);
+            click(value ?? null);
+            expect(useMobileLoginBonusStore.getState().pendingBonus?.streak).toBe(7);
+            click(close.querySelector('span'));
+            expect(useMobileLoginBonusStore.getState().pendingBonus).toBeNull();
+            expect(useMobileGameStore.getState().character).toBe(character);
+        },
+    );
+    it('暗幕のタップとOSの戻る操作で、表示中の報酬だけを閉じる', () => {
+        useMobileLoginBonusStore.setState({ pendingBonus: bonus() });
+        mount(LoginBonusOverlay);
+        click(host.querySelector('[role="button"]:not([aria-label])'));
+        expect(useMobileLoginBonusStore.getState().pendingBonus).toBeNull();
+
+        act(() => useMobileLoginBonusStore.setState({ pendingBonus: bonus() }));
+        click(host.querySelector('[aria-label="OS back"]'));
+        expect(useMobileLoginBonusStore.getState().pendingBonus).toBeNull();
     });
     it('新しい通知を古いclose callbackで消さない', () => {
         useMobileLoginBonusStore.setState({ pendingBonus: bonus() }); mount(LoginBonusOverlay);
