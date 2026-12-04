@@ -63,7 +63,7 @@ export function LoginBonusOverlay() {
         <>
             {banner}
             <div
-                className="fixed inset-0 z-[290] flex items-center justify-center px-[16px] animate-levelup-overlay"
+                className="fixed inset-0 z-[290] flex h-dvh w-dvw items-center justify-center px-[16px] animate-levelup-overlay"
                 style={{
                     backgroundColor: 'rgba(0, 0, 0, 0.7)',
                     paddingTop: 'max(16px, env(safe-area-inset-top))',
