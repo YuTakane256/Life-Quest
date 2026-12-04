@@ -197,7 +197,7 @@ describe('レベルアップの自動閉じ', () => {
         Object.defineProperties(details, { scrollHeight: { value: 500 }, clientHeight: { value: 240 } });
         advance(5000);
         expect(host.querySelector('[role="dialog"]')).not.toBeNull();
-        click(host.querySelector('button[aria-label="レベルアップを閉じる"]'));
+        click([...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'タップして閉じる') ?? null);
         advance(300);
         expect(useGameStore.getState().levelUpEvent).toBeNull();
     });
@@ -208,7 +208,7 @@ describe('レベルアップの自動閉じ', () => {
         const details = host.querySelector('[role="region"]')!;
         expect(document.activeElement).toBe(details);
         act(() => { details.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); });
-        expect(document.activeElement).toBe(host.querySelector('button[aria-label="レベルアップを閉じる"]'));
+        expect(document.activeElement?.textContent?.trim()).toBe('タップして閉じる');
         advance(5000);
         expect(useGameStore.getState().levelUpEvent?.id).toBe('first');
         act(() => { useGameStore.setState({ levelUpEvent: level('next') }); });
@@ -216,14 +216,6 @@ describe('レベルアップの自動閉じ', () => {
         expect(host.querySelector('[role="dialog"]')).not.toBeNull();
         advance(301);
         expect(useGameStore.getState().levelUpEvent).toBeNull();
-    });
-
-    it('手前の宝箱に対するEscapeでレベルアップまで閉じない', () => {
-        useGameStore.setState({ levelUpEvent: level('first'), pendingChestReveal: chest('other') });
-        mount(LevelUpOverlay);
-        escape();
-        advance(300);
-        expect(useGameStore.getState().levelUpEvent?.id).toBe('first');
     });
 
     it('新通知は前の通知の残り時間ではなく4.5秒間表示する', () => {
@@ -237,6 +229,54 @@ describe('レベルアップの自動閉じ', () => {
         expect(host.querySelector('[role="dialog"]')).not.toBeNull();
         advance(1);
         expect(host.querySelector('[role="dialog"]')).toBeNull();
+    });
+});
+
+describe('報酬ダイアログが重なったときの閉じる操作', () => {
+    function Stack() { return <><LevelUpOverlay /><LoginBonusOverlay /><ChestOpeningOverlay /></>; }
+    const layers = () => [...host.querySelectorAll<HTMLElement>('[data-reward-dialog]')].map((element) => element.dataset.rewardDialog);
+    const focusedRegion = () => document.activeElement?.getAttribute('aria-label');
+
+    it('開封待ちのEscapeを受け止め、開封後は一回につき手前の一枚だけ閉じる', () => {
+        useGameStore.setState({ levelUpEvent: level('first'), pendingChestReveal: chest('other') });
+        useLoginBonusStore.setState({ pendingBonus: bonus() });
+        mount(Stack);
+        expect(layers()).toEqual(['level-up', 'login-bonus', 'chest']);
+        expect(document.activeElement?.textContent?.trim()).toBe('タップして開ける');
+        escape();
+        expect(layers()).toEqual(['level-up', 'login-bonus', 'chest']);
+
+        click(document.activeElement);
+        advance(900);
+        advance(1500);
+        escape();
+        expect(layers()).toEqual(['level-up', 'login-bonus']);
+        expect(focusedRegion()).toBe('レベルアップの内容');
+        // The chest event remains until its existing delayed cleanup.
+        expect(useGameStore.getState().pendingChestReveal).not.toBeNull();
+        act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true, cancelable: true })); });
+        expect(layers()).toEqual(['level-up', 'login-bonus']);
+        escape();
+        expect(layers()).toEqual(['login-bonus']);
+        expect(focusedRegion()).toBe('ログイン報酬');
+        escape();
+        expect(layers()).toEqual([]);
+        advance(300);
+        expect(useGameStore.getState().levelUpEvent).toBeNull();
+        expect(useLoginBonusStore.getState().pendingBonus).toBeNull();
+    });
+
+    it('レベルアップの表示どおりに閉じると、背後のログイン報酬へフォーカスを渡す', () => {
+        useGameStore.setState({ levelUpEvent: level('first') });
+        useLoginBonusStore.setState({ pendingBonus: bonus() });
+        mount(Stack);
+        expect(focusedRegion()).toBe('レベルアップの内容');
+        const foreground = host.querySelector('[data-reward-dialog="level-up"]');
+        const close = [...foreground!.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'タップして閉じる');
+        expect(close?.hasAttribute('aria-label')).toBe(false);
+        click(close ?? null);
+        expect(layers()).toEqual(['login-bonus']);
+        expect(focusedRegion()).toBe('ログイン報酬');
     });
 });
 

@@ -23,7 +23,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(dialog).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('level-up-start.png'), animations: 'disabled' });
 
-        const close = dialog.getByRole('button', { name: 'レベルアップを閉じる', exact: true });
+        const close = dialog.getByRole('button', { name: 'タップして閉じる', exact: true });
         await expect(close).toBeVisible();
         const frame = (await close.boundingBox())!;
         expect(frame.height).toBeGreaterThanOrEqual(44);
@@ -70,3 +70,26 @@ for (const theme of ['light', 'dark'] as const) {
         expect(await readGame()).toEqual(earned);
     });
 }
+
+test('Escape closes the level-up before the login bonus that granted the XP', async ({ page }) => {
+    const storage = createWebParityStorage('light', 'rewards');
+    const seededGame = JSON.parse(storage['quest-board-game']);
+    seededGame.state.character.totalXp = 390;
+    storage['quest-board-game'] = JSON.stringify(seededGame);
+    await page.clock.install({ time: new Date(PARITY_FIXED_NOW) });
+    await page.addInitScript((entries) => {
+        for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+    }, storage);
+    await page.goto('/tasks');
+
+    const levelUp = page.getByRole('dialog', { name: 'LEVEL UP!', exact: true });
+    const login = page.getByRole('dialog', { name: 'ログインボーナス', exact: true });
+    await expect(levelUp.getByRole('region', { name: 'レベルアップの内容' })).toBeFocused();
+    await expect(login).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(levelUp).toHaveCount(0);
+    await expect(login.getByRole('region', { name: 'ログイン報酬' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(login).toHaveCount(0);
+    await expect(page.getByRole('main')).toBeFocused();
+});

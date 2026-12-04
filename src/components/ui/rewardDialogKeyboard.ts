@@ -1,4 +1,57 @@
-import type { KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, type KeyboardEvent, type RefObject } from 'react';
+import { shouldHandleModalEscape } from '../../hooks/useModalEscape';
+
+const rewardDialogOrder = ['chest', 'level-up', 'login-bonus'] as const;
+type RewardDialogName = (typeof rewardDialogOrder)[number];
+
+function frontRewardDialog(exclude?: HTMLElement | null) {
+    for (const name of rewardDialogOrder) {
+        const dialog = document.querySelector<HTMLElement>(`[data-reward-dialog="${name}"]`);
+        if (dialog && dialog !== exclude) return dialog;
+    }
+    return null;
+}
+
+export function isFrontRewardDialog(dialog: HTMLElement | null): boolean {
+    return dialog !== null && frontRewardDialog() === dialog;
+}
+
+export function useRewardDialogEscape(name: RewardDialogName, open: boolean, onClose?: () => void) {
+    useEffect(() => {
+        if (!open) return;
+        const onKeyDown = (event: globalThis.KeyboardEvent) => {
+            if (!shouldHandleModalEscape(event) || frontRewardDialog()?.dataset.rewardDialog !== name) return;
+            event.preventDefault();
+            if (!event.repeat) onClose?.();
+        };
+        // Claim Escape before the general page-modal listeners run.
+        window.addEventListener('keydown', onKeyDown, true);
+        return () => { window.removeEventListener('keydown', onKeyDown, true); };
+    }, [name, open, onClose]);
+}
+
+export function useRewardDialogFocusReturn(dialog: RefObject<HTMLDivElement | null>, open: boolean) {
+    useLayoutEffect(() => {
+        if (!open) return;
+        const opener = document.activeElement;
+        const closing = dialog.current;
+        return () => {
+            const focused = document.activeElement;
+            if (focused !== document.body && !closing?.contains(focused)) return;
+            const next = frontRewardDialog(closing);
+            if (next) {
+                (next.querySelector<HTMLElement>('[data-reward-focus]') ?? next).focus({ preventScroll: true });
+                return;
+            }
+            if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
+                opener.focus({ preventScroll: true });
+            }
+            if (document.activeElement === document.body || closing?.contains(document.activeElement)) {
+                document.querySelector<HTMLElement>('main[tabindex="-1"]')?.focus({ preventScroll: true });
+            }
+        };
+    }, [dialog, open]);
+}
 
 export function keepRewardDialogFocus(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'Tab' || event.ctrlKey || event.metaKey) return;

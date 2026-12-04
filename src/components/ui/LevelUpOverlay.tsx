@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { useGameStore } from '../../stores/useGameStore';
-import { useModalEscape } from '../../hooks/useModalEscape';
 import { useRewardEventTimers } from '../../hooks/useRewardEventTimers';
-import { keepRewardDialogFocus } from './rewardDialogKeyboard';
+import { isFrontRewardDialog, keepRewardDialogFocus, useRewardDialogEscape, useRewardDialogFocusReturn } from './rewardDialogKeyboard';
 
 const getLevelUpEvent = () => useGameStore.getState().levelUpEvent;
 
@@ -37,7 +36,6 @@ function generateSparkles(): Sparkle[] {
 export function LevelUpOverlay() {
     const levelUpEvent = useGameStore((s) => s.levelUpEvent);
     const clearLevelUpEvent = useGameStore((s) => s.clearLevelUpEvent);
-    const hasChestReveal = useGameStore((s) => s.pendingChestReveal !== null);
     const [visible, setVisible] = useState(false);
     const { schedule, isCurrent, active } = useRewardEventTimers(levelUpEvent, getLevelUpEvent);
     const dialog = useRef<HTMLDivElement>(null);
@@ -56,7 +54,8 @@ export function LevelUpOverlay() {
         if (isCurrent()) cancelAutoDismiss.current?.();
     };
 
-    useModalEscape(open && !hasChestReveal, handleDismiss);
+    useRewardDialogEscape('level-up', open, handleDismiss);
+    useRewardDialogFocusReturn(dialog, open);
 
     useEffect(() => {
         if (levelUpEvent) setVisible(true);
@@ -76,26 +75,12 @@ export function LevelUpOverlay() {
     }, [open, handleDismiss, schedule]);
 
     useLayoutEffect(() => {
-        if (!open) return;
-        const opener = document.activeElement;
-        const currentDialog = dialog.current;
-        return () => {
-            const focused = document.activeElement;
-            if (focused !== document.body && !currentDialog?.contains(focused)) return;
-            const target = opener instanceof HTMLElement && opener !== document.body && opener.isConnected
-                ? opener
-                : document.querySelector<HTMLElement>('main[tabindex="-1"]');
-            target?.focus({ preventScroll: true });
-        };
-    }, [open]);
-
-    useLayoutEffect(() => {
         if (open && details.current) details.current.scrollTop = 0;
     }, [open, levelUpEvent]);
 
     useLayoutEffect(() => {
-        if (open && !hasChestReveal) details.current?.focus({ preventScroll: true });
-    }, [open, hasChestReveal, levelUpEvent]);
+        if (open && isFrontRewardDialog(dialog.current)) details.current?.focus({ preventScroll: true });
+    }, [open, levelUpEvent]);
 
     if (!levelUpEvent || !open) return null;
 
@@ -134,6 +119,7 @@ export function LevelUpOverlay() {
 
             <div
                 ref={dialog}
+                data-reward-dialog="level-up"
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={titleId}
@@ -145,7 +131,7 @@ export function LevelUpOverlay() {
                 }}
                 onClick={(event) => event.stopPropagation()}
                 onKeyDown={(event) => {
-                    if (hasChestReveal || event.ctrlKey || event.metaKey) return;
+                    if (!isFrontRewardDialog(dialog.current) || event.ctrlKey || event.metaKey) return;
                     if (['Tab', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) keepOpen();
                     keepRewardDialogFocus(event);
                 }}
@@ -164,6 +150,7 @@ export function LevelUpOverlay() {
 
                 <div
                     ref={details}
+                    data-reward-focus
                     role="region"
                     aria-label="レベルアップの内容"
                     tabIndex={0}
@@ -205,7 +192,6 @@ export function LevelUpOverlay() {
                     <button
                         type="button"
                         onClick={handleDismiss}
-                        aria-label="レベルアップを閉じる"
                         className="min-h-[44px] w-full rounded-xl px-[12px] py-[8px] text-sm [overflow-wrap:anywhere]"
                         style={{ color: 'var(--color-text-secondary)', backgroundColor: 'var(--color-bg-secondary)' }}
                     >

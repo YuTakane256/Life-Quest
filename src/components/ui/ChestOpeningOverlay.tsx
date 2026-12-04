@@ -6,9 +6,8 @@ import { CHEST_IMAGES, CHEST_FALLBACK_IMAGE, ITEM_IMAGES, RARITY_COLORS, RARITY_
 import type { Rarity, EquipmentSlot } from '../../types';
 import heroImg from '@life-quest/assets/images/hero.png';
 import heroMaleImg from '@life-quest/assets/images/hero_male.png';
-import { useModalEscape } from '../../hooks/useModalEscape';
 import { useRewardEventTimers } from '../../hooks/useRewardEventTimers';
-import { keepRewardDialogFocus } from './rewardDialogKeyboard';
+import { keepRewardDialogFocus, useRewardDialogEscape, useRewardDialogFocusReturn } from './rewardDialogKeyboard';
 
 const getChestReveal = () => useGameStore.getState().pendingChestReveal;
 
@@ -135,21 +134,8 @@ export function ChestOpeningOverlay() {
         schedule(() => navigate('/map'), 100);
     }, [handleDismiss, navigate, schedule]);
 
-    useModalEscape(isOpen && phase === 'revealed' && canDismiss, handleDismiss);
-
-    useLayoutEffect(() => {
-        if (!isOpen) return;
-        const opener = document.activeElement;
-        const currentOverlay = overlay.current;
-        return () => {
-            const focused = document.activeElement;
-            if (focused !== document.body && !currentOverlay?.contains(focused)) return;
-            const target = opener instanceof HTMLElement && opener !== document.body && opener.isConnected
-                ? opener
-                : document.querySelector<HTMLElement>('main[tabindex="-1"]');
-            target?.focus({ preventScroll: true });
-        };
-    }, [isOpen]);
+    useRewardDialogEscape('chest', isOpen, phase === 'revealed' && canDismiss ? handleDismiss : undefined);
+    useRewardDialogFocusReturn(overlay, isOpen);
 
     useLayoutEffect(() => {
         if (!isOpen) return;
@@ -170,6 +156,7 @@ export function ChestOpeningOverlay() {
     return (
         <div
             ref={overlay}
+            data-reward-dialog="chest"
             tabIndex={-1}
             role={phase === 'revealed' ? undefined : 'dialog'}
             aria-label={phase === 'revealed' ? undefined : label}
@@ -246,6 +233,7 @@ export function ChestOpeningOverlay() {
                     </p>
                     <button
                         ref={openButton}
+                        data-reward-focus
                         type="button"
                         className="mt-[4px] min-h-[44px] rounded-xl px-[12px] text-sm [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-[#f1f5f9] animate-fade-in"
                         style={{ color: '#cbd5e1' }}
@@ -295,6 +283,7 @@ export function ChestOpeningOverlay() {
                     </div>
                     <div
                         ref={rewardContent}
+                        data-reward-focus
                         role="region"
                         aria-label="宝箱の獲得内容"
                         tabIndex={0}
