@@ -190,6 +190,42 @@ describe('レベルアップの自動閉じ', () => {
         expect(useGameStore.getState().levelUpEvent).toBeNull();
     });
 
+    it('拡大文字などで内容が収まらない間は自動で閉じない', () => {
+        useGameStore.setState({ levelUpEvent: level('first') });
+        mount(LevelUpOverlay);
+        const details = host.querySelector('[role="region"]')!;
+        Object.defineProperties(details, { scrollHeight: { value: 500 }, clientHeight: { value: 240 } });
+        advance(5000);
+        expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+        click(host.querySelector('button[aria-label="レベルアップを閉じる"]'));
+        advance(300);
+        expect(useGameStore.getState().levelUpEvent).toBeNull();
+    });
+
+    it('キーボード操作で自動閉じを止め、次の通知には待機を引き継がない', () => {
+        useGameStore.setState({ levelUpEvent: level('first') });
+        mount(LevelUpOverlay);
+        const details = host.querySelector('[role="region"]')!;
+        expect(document.activeElement).toBe(details);
+        act(() => { details.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); });
+        expect(document.activeElement).toBe(host.querySelector('button[aria-label="レベルアップを閉じる"]'));
+        advance(5000);
+        expect(useGameStore.getState().levelUpEvent?.id).toBe('first');
+        act(() => { useGameStore.setState({ levelUpEvent: level('next') }); });
+        advance(4499);
+        expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+        advance(301);
+        expect(useGameStore.getState().levelUpEvent).toBeNull();
+    });
+
+    it('手前の宝箱に対するEscapeでレベルアップまで閉じない', () => {
+        useGameStore.setState({ levelUpEvent: level('first'), pendingChestReveal: chest('other') });
+        mount(LevelUpOverlay);
+        escape();
+        advance(300);
+        expect(useGameStore.getState().levelUpEvent?.id).toBe('first');
+    });
+
     it('新通知は前の通知の残り時間ではなく4.5秒間表示する', () => {
         useGameStore.setState({ levelUpEvent: level('first') });
         mount(LevelUpOverlay);

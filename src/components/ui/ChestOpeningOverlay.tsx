@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { X, Swords } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useGameStore } from '../../stores/useGameStore';
@@ -8,6 +8,7 @@ import heroImg from '@life-quest/assets/images/hero.png';
 import heroMaleImg from '@life-quest/assets/images/hero_male.png';
 import { useModalEscape } from '../../hooks/useModalEscape';
 import { useRewardEventTimers } from '../../hooks/useRewardEventTimers';
+import { keepRewardDialogFocus } from './rewardDialogKeyboard';
 
 const getChestReveal = () => useGameStore.getState().pendingChestReveal;
 
@@ -181,7 +182,7 @@ export function ChestOpeningOverlay() {
                 paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
             }}
             onClick={handleAdvance}
-            onKeyDown={keepChestFocus}
+            onKeyDown={keepRewardDialogFocus}
         >
             {/* 背後の放射状ライト（revealing/revealed フェーズ） */}
             {phase !== 'idle' && (
@@ -394,17 +395,6 @@ export function ChestOpeningOverlay() {
             )}
         </div>
     );
-}
-
-function keepChestFocus(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'Tab' || event.ctrlKey || event.metaKey) return;
-    event.preventDefault();
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]'));
-    if (items.length === 0) return;
-    const current = items.findIndex((item) => item === document.activeElement);
-    const direction = event.shiftKey ? -1 : 1;
-    const next = current === -1 ? (event.shiftKey ? items.length - 1 : 0) : (current + direction + items.length) % items.length;
-    items[next]?.focus({ preventScroll: true });
 }
 
 function StatRow({ icon, label, value }: { icon: string; label: string; value: string }) {
