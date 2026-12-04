@@ -266,6 +266,22 @@ describe('報酬ダイアログが重なったときの閉じる操作', () => {
         expect(useLoginBonusStore.getState().pendingBonus).toBeNull();
     });
 
+    it('同じ描画で報酬が二枚開いても、両方閉じると最初のページ操作に戻る', () => {
+        function Page() { return <><button type="button">元の操作</button><Stack /></>; }
+        mount(Page);
+        const opener = host.querySelector('button')!;
+        opener.focus();
+        act(() => {
+            useGameStore.setState({ levelUpEvent: level('first') });
+            useLoginBonusStore.setState({ pendingBonus: bonus() });
+        });
+        expect(focusedRegion()).toBe('レベルアップの内容');
+        escape();
+        expect(focusedRegion()).toBe('ログイン報酬');
+        escape();
+        expect(document.activeElement).toBe(opener);
+    });
+
     it('レベルアップの表示どおりに閉じると、背後のログイン報酬へフォーカスを渡す', () => {
         useGameStore.setState({ levelUpEvent: level('first') });
         useLoginBonusStore.setState({ pendingBonus: bonus() });

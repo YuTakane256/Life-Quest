@@ -3,6 +3,7 @@ import { shouldHandleModalEscape } from '../../hooks/useModalEscape';
 
 const rewardDialogOrder = ['chest', 'level-up', 'login-bonus'] as const;
 type RewardDialogName = (typeof rewardDialogOrder)[number];
+const rewardDialogOpeners = new WeakMap<HTMLElement, Element | null>();
 
 function frontRewardDialog(exclude?: HTMLElement | null) {
     for (const name of rewardDialogOrder) {
@@ -33,11 +34,16 @@ export function useRewardDialogEscape(name: RewardDialogName, open: boolean, onC
 export function useRewardDialogFocusReturn(dialog: RefObject<HTMLDivElement | null>, open: boolean) {
     useLayoutEffect(() => {
         if (!open) return;
-        const opener = document.activeElement;
         const closing = dialog.current;
+        if (!closing) return;
+        const focused = document.activeElement;
+        const openingDialog = focused?.closest<HTMLElement>('[data-reward-dialog]');
+        // A dialog mounting behind a sibling can see that sibling's newly focused content.
+        const opener = openingDialog ? rewardDialogOpeners.get(openingDialog) ?? null : focused;
+        rewardDialogOpeners.set(closing, opener);
         return () => {
             const focused = document.activeElement;
-            if (focused !== document.body && !closing?.contains(focused)) return;
+            if (focused !== document.body && !closing.contains(focused)) return;
             const next = frontRewardDialog(closing);
             if (next) {
                 (next.querySelector<HTMLElement>('[data-reward-focus]') ?? next).focus({ preventScroll: true });
@@ -46,7 +52,7 @@ export function useRewardDialogFocusReturn(dialog: RefObject<HTMLDivElement | nu
             if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
                 opener.focus({ preventScroll: true });
             }
-            if (document.activeElement === document.body || closing?.contains(document.activeElement)) {
+            if (document.activeElement === document.body || closing.contains(document.activeElement)) {
                 document.querySelector<HTMLElement>('main[tabindex="-1"]')?.focus({ preventScroll: true });
             }
         };
