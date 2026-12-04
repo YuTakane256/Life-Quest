@@ -95,3 +95,13 @@ WebとMobileでキャラクター解放や装備・能力値をスクロール�
 | 木の宝箱・ライト | ![装備の獲得操作が画面外](screenshots/chest-result-large-text/web-equipment-before.png) | ![攻撃力とインベントリに追加が画面内](screenshots/chest-result-large-text/web-equipment-after.png) |
 
 [木の宝箱・ダーク](screenshots/chest-result-large-text/web-equipment-dark.png)
+
+## Webのレベルアップ表示の小画面・拡大文字
+
+レベルと能力値を縦スクロールし、上下の閉じるボタンはカード内に残す。詳細が表示領域に収まり、操作がないときは従来どおり4.5秒後に閉じる。詳細が収まらない場合や、読んでいる最中に詳細を操作した場合は、閉じる操作を待つ。 ログイン報酬でレベルアップして両方の画面が開いた場合は、Escapeで手前を1枚ずつ閉じ、残った報酬画面にフォーカスを移す。
+
+匿名の架空データを390 XPに設定し、タスク「メールを返信する」の完了でLv.5からLv.6になるケースを撮影した。Webの表示領域は320×360 CSS px、ルート文字32px。修正後の末尾はEndキーでHPまで移動した状態。閉じた後に、レベル・XP・受領記録が変わらないことを確認した。
+
+| 修正前 | 修正後の先頭 | 修正後の末尾 | ダークの末尾 |
+| --- | --- | --- | --- |
+| ![能力値と閉じる操作が画面外](screenshots/level-up-large-text/web-light-before.png) | ![見出しと閉じるボタン](screenshots/level-up-large-text/web-light-start.png) | ![HPと閉じるボタン](screenshots/level-up-large-text/web-light-details.png) | ![ダークでHPと閉じるボタン](screenshots/level-up-large-text/web-dark-details.png) |

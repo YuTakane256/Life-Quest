@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { X, Swords } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useGameStore } from '../../stores/useGameStore';
@@ -6,8 +6,8 @@ import { CHEST_IMAGES, CHEST_FALLBACK_IMAGE, ITEM_IMAGES, RARITY_COLORS, RARITY_
 import type { Rarity, EquipmentSlot } from '../../types';
 import heroImg from '@life-quest/assets/images/hero.png';
 import heroMaleImg from '@life-quest/assets/images/hero_male.png';
-import { useModalEscape } from '../../hooks/useModalEscape';
 import { useRewardEventTimers } from '../../hooks/useRewardEventTimers';
+import { keepRewardDialogFocus, useRewardDialogEscape, useRewardDialogFocusReturn } from './rewardDialogKeyboard';
 
 const getChestReveal = () => useGameStore.getState().pendingChestReveal;
 
@@ -134,21 +134,8 @@ export function ChestOpeningOverlay() {
         schedule(() => navigate('/map'), 100);
     }, [handleDismiss, navigate, schedule]);
 
-    useModalEscape(isOpen && phase === 'revealed' && canDismiss, handleDismiss);
-
-    useLayoutEffect(() => {
-        if (!isOpen) return;
-        const opener = document.activeElement;
-        const currentOverlay = overlay.current;
-        return () => {
-            const focused = document.activeElement;
-            if (focused !== document.body && !currentOverlay?.contains(focused)) return;
-            const target = opener instanceof HTMLElement && opener !== document.body && opener.isConnected
-                ? opener
-                : document.querySelector<HTMLElement>('main[tabindex="-1"]');
-            target?.focus({ preventScroll: true });
-        };
-    }, [isOpen]);
+    useRewardDialogEscape('chest', isOpen, phase === 'revealed' && canDismiss ? handleDismiss : undefined);
+    useRewardDialogFocusReturn(overlay, isOpen);
 
     useLayoutEffect(() => {
         if (!isOpen) return;
@@ -169,6 +156,7 @@ export function ChestOpeningOverlay() {
     return (
         <div
             ref={overlay}
+            data-reward-dialog="chest"
             tabIndex={-1}
             role={phase === 'revealed' ? undefined : 'dialog'}
             aria-label={phase === 'revealed' ? undefined : label}
@@ -181,7 +169,7 @@ export function ChestOpeningOverlay() {
                 paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
             }}
             onClick={handleAdvance}
-            onKeyDown={keepChestFocus}
+            onKeyDown={keepRewardDialogFocus}
         >
             {/* 背後の放射状ライト（revealing/revealed フェーズ） */}
             {phase !== 'idle' && (
@@ -245,6 +233,7 @@ export function ChestOpeningOverlay() {
                     </p>
                     <button
                         ref={openButton}
+                        data-reward-focus
                         type="button"
                         className="mt-[4px] min-h-[44px] rounded-xl px-[12px] text-sm [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-[#f1f5f9] animate-fade-in"
                         style={{ color: '#cbd5e1' }}
@@ -294,6 +283,7 @@ export function ChestOpeningOverlay() {
                     </div>
                     <div
                         ref={rewardContent}
+                        data-reward-focus
                         role="region"
                         aria-label="宝箱の獲得内容"
                         tabIndex={0}
@@ -394,17 +384,6 @@ export function ChestOpeningOverlay() {
             )}
         </div>
     );
-}
-
-function keepChestFocus(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'Tab' || event.ctrlKey || event.metaKey) return;
-    event.preventDefault();
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]'));
-    if (items.length === 0) return;
-    const current = items.findIndex((item) => item === document.activeElement);
-    const direction = event.shiftKey ? -1 : 1;
-    const next = current === -1 ? (event.shiftKey ? items.length - 1 : 0) : (current + direction + items.length) % items.length;
-    items[next]?.focus({ preventScroll: true });
 }
 
 function StatRow({ icon, label, value }: { icon: string; label: string; value: string }) {

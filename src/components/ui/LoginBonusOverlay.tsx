@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Gift, Flame, X } from 'lucide-react';
 import { useLoginBonusStore } from '../../stores/useLoginBonusStore';
-import { useModalEscape } from '../../hooks/useModalEscape';
 import { useRewardEventTimers } from '../../hooks/useRewardEventTimers';
+import { isFrontRewardDialog, keepRewardDialogFocus, useRewardDialogEscape, useRewardDialogFocusReturn } from './rewardDialogKeyboard';
 
 const getPendingBonus = () => useLoginBonusStore.getState().pendingBonus;
 
@@ -14,6 +14,8 @@ export function LoginBonusOverlay() {
     const retryDailyLogin = useLoginBonusStore((s) => s.retryDailyLogin);
     const [visible, setVisible] = useState(false);
     const { schedule, isCurrent, active } = useRewardEventTimers(pendingBonus, getPendingBonus);
+    const dialog = useRef<HTMLDivElement>(null);
+    const open = Boolean(pendingBonus && visible && active);
 
     const handleDismiss = useCallback(() => {
         if (!isCurrent()) return;
@@ -21,7 +23,8 @@ export function LoginBonusOverlay() {
         schedule(clearPendingBonus, 300);
     }, [clearPendingBonus, schedule, isCurrent]);
 
-    useModalEscape(Boolean(pendingBonus && visible), handleDismiss);
+    useRewardDialogEscape('login-bonus', open, handleDismiss);
+    useRewardDialogFocusReturn(dialog, open);
 
     useEffect(() => {
         if (pendingBonus) setVisible(true);
@@ -53,7 +56,7 @@ export function LoginBonusOverlay() {
         </div>
     ) : null;
 
-    if (!pendingBonus || !visible || !active) return banner;
+    if (!pendingBonus || !open) return banner;
 
     const titleId = 'login-bonus-overlay-title';
 
@@ -72,6 +75,8 @@ export function LoginBonusOverlay() {
                 onClick={handleDismiss}
             >
                 <div
+                    ref={dialog}
+                    data-reward-dialog="login-bonus"
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby={titleId}
@@ -82,6 +87,7 @@ export function LoginBonusOverlay() {
                         boxShadow: '0 0 60px rgba(245, 158, 11, 0.4)',
                     }}
                     onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => { if (isFrontRewardDialog(dialog.current)) keepRewardDialogFocus(event); }}
                 >
                     <div className="flex shrink-0 justify-end px-[12px] pt-[12px]">
                         <button
@@ -97,6 +103,7 @@ export function LoginBonusOverlay() {
 
                     <div
                         key={pendingBonus.date}
+                        data-reward-focus
                         role="region"
                         aria-label="ログイン報酬"
                         tabIndex={0}

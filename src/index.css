@@ -363,6 +363,11 @@ body {
     opacity: 0;
 }
 
+:root[data-motion='reduced'] .animate-stat-slide {
+    animation-name: none;
+    opacity: 1;
+}
+
 /* ─── Chest opening animations ────────────────────────────── */
 @keyframes chest-idle-shake {
     0%, 100% { transform: translateX(0) rotate(0deg); }
