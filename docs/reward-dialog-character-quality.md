@@ -105,3 +105,15 @@ WebとMobileでキャラクター解放や装備・能力値をスクロール�
 | 修正前 | 修正後の先頭 | 修正後の末尾 | ダークの末尾 |
 | --- | --- | --- | --- |
 | ![能力値と閉じる操作が画面外](screenshots/level-up-large-text/web-light-before.png) | ![見出しと閉じるボタン](screenshots/level-up-large-text/web-light-start.png) | ![HPと閉じるボタン](screenshots/level-up-large-text/web-light-details.png) | ![ダークでHPと閉じるボタン](screenshots/level-up-large-text/web-dark-details.png) |
+
+## Mobileのレベルアップ通知の小画面・拡大文字
+
+キャラ画面と持ち物画面で、レベルの変化と攻撃・防御・HPの上昇値を項目ごとに表示する。小画面や拡大文字ではラベルと値を同じ行にまとめ、「閉じる」をレベル表示のすぐ下に置く。通知を閉じても獲得したレベル・能力値は保持される。
+
+iPhone 18 Proシミュレーター（402×874pt）の最大文字サイズで撮影した。匿名の比較用データを一時的に390 XPに設定し、ログインボーナスの25 XPでLv.5からLv.6になる状態をライトとダークで再現した。
+
+| 表示 | ライト | ダーク |
+| --- | --- | --- |
+| 修正前のキャラ画面 | [能力値の途中で改行](screenshots/mobile-level-up-large-text/ios-light-before.png) | — |
+| 修正後のキャラ画面 | [上昇値と閉じるボタン](screenshots/mobile-level-up-large-text/ios-light-character.png) | [上昇値と閉じるボタン](screenshots/mobile-level-up-large-text/ios-dark-character.png) |
+| 修正後の持ち物画面 | [上昇値と閉じるボタン](screenshots/mobile-level-up-large-text/ios-light-inventory.png) | [上昇値と閉じるボタン](screenshots/mobile-level-up-large-text/ios-dark-inventory.png) |

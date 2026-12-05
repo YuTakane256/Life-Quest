@@ -10,6 +10,7 @@ import { useMobileLoginBonusStore } from '../stores/useMobileLoginBonusStore';
 import { useMobileSettingsStore } from '../stores/useMobileSettingsStore';
 import { ChestOpeningOverlay } from './ChestOpeningOverlay';
 import { LoginBonusOverlay } from './LoginBonusOverlay';
+import { CharacterLevelUpNotice } from './CharacterLevelUpNotice';
 import { useCloudChestOpen, type UseCloudChestOpenResult } from '../hooks/useCloudChestOpen';
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), auth: vi.fn(), open: vi.fn(), animation: vi.fn(),
@@ -31,10 +32,14 @@ vi.mock('react-native', async () => {
     type Props = { children?: ReactNode; visible?: boolean; accessibilityLabel?: string; accessibilityRole?: string;
         disabled?: boolean; onPress?: (event: React.MouseEvent) => void; onRequestClose?: () => void;
         style?: Layout | (Layout | false)[]; source?: unknown };
-    type Layout = { minHeight?: number; color?: string; flexDirection?: string; flexShrink?: number; maxHeight?: string };
+    type Layout = { minHeight?: number; color?: string; flexDirection?: string; flexShrink?: number; maxHeight?: string; flexBasis?: string };
     const layout = (style: Props['style']): Layout | undefined => Array.isArray(style) ? Object.assign({}, ...style) as Layout : style;
-    const box = ({ children, style }: Props) => createElement('div', {
-        'data-direction': layout(style)?.flexDirection, 'data-max-height': layout(style)?.maxHeight,
+    const box = ({ children, style, accessibilityRole, accessibilityLabel }: Props) => createElement('div', {
+        role: accessibilityRole,
+        'aria-label': accessibilityLabel,
+        'data-direction': layout(style)?.flexDirection,
+        'data-max-height': layout(style)?.maxHeight,
+        'data-basis': layout(style)?.flexBasis,
     }, children);
     const animation = () => ({ start: mocks.animation, stop: vi.fn() });
     class Value { setValue() {} interpolate() { return '0deg'; } }
@@ -149,6 +154,59 @@ describe('Mobileログインボーナスの閉じる位置と所有者', () => {
     it('認証切替後は古い通知を隠し、OS backでも次の通知を消さない', async () => {
         useMobileLoginBonusStore.setState({ pendingBonus: bonus() }); mount(LoginBonusOverlay);
         await act(async () => notifyLogin('b')); expect(host.querySelector('[role="dialog"]')).toBeNull();
+    });
+});
+
+describe('Mobileレベルアップ通知', () => {
+    it.each([
+        [402, 1, undefined],
+        [320, 1, '100%'],
+        [402, 3.2, '100%'],
+    ] as const)('幅%s・文字倍率%sでレベル、能力値、閉じる操作を分けて表示する', (width, fontScale, basis) => {
+        Object.assign(mocks.dimensions, { width, fontScale });
+        act(() => { useMobileGameStore.getState().addXp(30); });
+        const before = useMobileGameStore.getState().character;
+        mount(CharacterLevelUpNotice);
+
+        const details = host.querySelector('[role="alert"]')!;
+        expect(details.textContent).toContain('Lv.1');
+        expect(details.textContent).toContain('Lv.2');
+        expect(details.getAttribute('aria-label')).toContain('攻撃 +2、防御 +1、HP +10');
+        const rows = [...details.querySelectorAll('[data-basis]')];
+        expect(rows.map((row) => row.getAttribute('data-basis'))).toEqual(basis ? [basis, basis, basis] : []);
+        const close = button('閉じる（レベルアップ通知）')!;
+        expect(close.textContent).toBe('閉じる');
+        expect(close.style.minHeight).toBe('44px');
+        expect(details.contains(close)).toBe(false);
+        const { DOCUMENT_POSITION_PRECEDING, DOCUMENT_POSITION_FOLLOWING } = Node;
+        expect(details.compareDocumentPosition(close)).toBe(basis ? DOCUMENT_POSITION_PRECEDING : DOCUMENT_POSITION_FOLLOWING);
+
+        advance(10000);
+        expect(useMobileGameStore.getState().lastLevelUp?.toLevel).toBe(2);
+        click(close);
+        expect(useMobileGameStore.getState().lastLevelUp).toBeNull();
+        expect(useMobileGameStore.getState().character).toBe(before);
+    });
+
+    it('表示が差し替わった後に、古い通知の閉じる操作で新しい通知を消さない', () => {
+        useMobileGameStore.getState().addXp(30);
+        mount(CharacterLevelUpNotice);
+        const oldClose = button('閉じる（レベルアップ通知）')!;
+        act(() => {
+            useMobileGameStore.getState().addXp(50);
+            oldClose.click();
+        });
+        expect(useMobileGameStore.getState().lastLevelUp?.toLevel).toBe(3);
+        click(button('閉じる（レベルアップ通知）'));
+        expect(useMobileGameStore.getState().lastLevelUp).toBeNull();
+    });
+
+    it('認証が切り替わると旧ユーザーの通知を表示しない', async () => {
+        useMobileGameStore.getState().addXp(30);
+        mount(CharacterLevelUpNotice);
+        expect(button('閉じる（レベルアップ通知）')).not.toBeNull();
+        await act(async () => { await notifyLogin('b'); });
+        expect(host.querySelector('[role="alert"]')).toBeNull();
     });
 });
 

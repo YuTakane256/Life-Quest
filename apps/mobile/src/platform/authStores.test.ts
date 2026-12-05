@@ -54,17 +54,25 @@ describe('Mobileログアウト時のストアクリア（ADR-009）', () => {
         await leaving;
         expect(useMobileTaskStore.getState().tasks.map((task) => task.id)).toEqual(['local-1']);
     });
-    it.each(['logout', 'switch'])('未seedでも旧宝箱演出は破棄するが報酬は消さない: %s', async (transition) => {
+    it.each(['logout', 'switch'])('未seedでも旧報酬通知を破棄し、進行と装備を保持する: %s', async (transition) => {
         const unregister = registerMobileAuthStoreHooks();
         await notifyLogin('a');
-        useMobileGameStore.setState({ chestQueue: [{ id: 'reveal', chestType: 'wood', label: '木の宝箱', opened: false, equipment: null }] });
+        const levelUp = { fromLevel: 5, toLevel: 6, attackGain: 2, defenseGain: 1, hpGain: 10 };
+        useMobileGameStore.setState({
+            lastLevelUp: levelUp,
+            chestQueue: [{ id: 'reveal', chestType: 'wood', label: '木の宝箱', opened: false, equipment: null }],
+        });
         const equipment = useMobileGameStore.getState().openChest('reveal');
+        const character = useMobileGameStore.getState().character;
         expect(useMobileGameStore.getState().pendingChestReveal).not.toBeNull();
         await notifyLogin('a');
         expect(useMobileGameStore.getState().pendingChestReveal).not.toBeNull();
+        expect(useMobileGameStore.getState().lastLevelUp).toBe(levelUp);
         if (transition === 'logout') await notifyLogout(); else await notifyLogin('b');
         expect(useMobileGameStore.getState().pendingChestReveal).toBeNull();
+        expect(useMobileGameStore.getState().lastLevelUp).toBeNull();
         expect(useMobileGameStore.getState().equipment).toContainEqual(equipment);
+        expect(useMobileGameStore.getState().character).toBe(character);
         unregister();
     });
     function setCloudBattle() {
