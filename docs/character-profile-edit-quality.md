@@ -116,3 +116,13 @@ Webでは320px幅・文字200%で、宝箱ロードマップもページの横�
 iOSの「アクセシビリティ・大」では、アバターの下で名前、レベル、称号、XPを読めます。
 
 ![iOSの拡大文字で縦並びにしたプロフィール](screenshots/character-profile-large-text/ios-light-large-text.png)
+
+## 攻撃・防御・HPの表示
+
+能力値の欄をプロフィールカードの全幅で表示します。標準文字サイズの通常幅では3列を保ちます。画面幅が360pt未満、または文字倍率が1.5以上では1項目ずつ縦に並べ、ラベルの横に装備込みの値を表示します。
+
+iPhone 18 Proシミュレーター（402×874pt）で、攻撃28・防御22・HP125の匿名データを比較しました。修正前の最大文字サイズでは「125」が2行に分かれます。修正後はライト・ダークともに値全体を読めます。
+
+| ライト・最大文字（修正前） | ライト・最大文字（修正後） | ダーク・最大文字（修正後） | ダーク・標準文字（修正後） |
+| --- | --- | --- | --- |
+| [HPが2行に分かれる](screenshots/character-stats-large-text/ios-light-before.png) | [能力値を1項目ずつ表示](screenshots/character-stats-large-text/ios-light-large.png) | [ダークでHP125を表示](screenshots/character-stats-large-text/ios-dark-large.png) | [3列で攻撃・防御・HPを表示](screenshots/character-stats-large-text/ios-dark-standard.png) |
