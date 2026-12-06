@@ -5,6 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import { CloudSessionRecoveryGate } from './CloudSessionRecoveryGate';
 import { getSecureSessionStorageState, retrySecureSessionStorage, secureStoreSessionAdapter } from '../platform/secureSessionStorage';
 
+const renderModal = vi.hoisted(() => vi.fn<(visible: boolean | undefined) => void>());
 const recovery = vi.hoisted(() => ({ state: 'ready', theme: 'light' as 'light' | 'dark' }));
 vi.mock('../platform/auth', () => ({
     subscribePasswordRecoveryState: () => () => {}, getPasswordRecoveryState: () => 'idle',
@@ -26,8 +27,11 @@ vi.mock('react-native', async () => {
     return {
         View: box, ScrollView: box, Text: box, ActivityIndicator: () => createElement('div', { role: 'progressbar' }),
         StyleSheet: { create: <T>(value: T) => value },
-        Modal: ({ visible, children, onRequestClose }: Props) => visible ? createElement('div', { role: 'dialog' },
-            createElement('button', { 'aria-label': 'OS back', onClick: onRequestClose }), children) : null,
+        Modal: ({ visible, children, onRequestClose }: Props) => {
+            renderModal(visible);
+            return visible ? createElement('div', { role: 'dialog' },
+                createElement('button', { 'aria-label': 'OS back', onClick: onRequestClose }), children) : null;
+        },
         Pressable: ({ children, accessibilityLabel, onPress }: Props) => createElement('button', {
             'aria-label': accessibilityLabel, onClick: onPress,
         }, children),
@@ -92,4 +96,22 @@ it('returns to the existing account check or recovery UI after a successful stor
     await act(async () => { retrySecureSessionStorage(); await session; });
     expect(host.textContent).toContain('アカウントの復旧');
     expect(host.textContent).not.toContain('ログイン情報を確認できません');
+});
+
+it('removes the native modal after startup becomes ready and mounts it again for recovery', async () => {
+    recovery.state = 'checking';
+    await act(async () => root.render(createElement(CloudSessionRecoveryGate)));
+    expect(host.textContent).toContain('アカウントを確認しています');
+    expect(renderModal).toHaveBeenCalledWith(true);
+
+    renderModal.mockClear();
+    recovery.state = 'ready';
+    await act(async () => root.render(createElement(CloudSessionRecoveryGate)));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(renderModal).not.toHaveBeenCalled();
+
+    recovery.state = 'required';
+    await act(async () => root.render(createElement(CloudSessionRecoveryGate)));
+    expect(host.textContent).toContain('アカウントの復旧');
+    expect(renderModal).toHaveBeenCalledWith(true);
 });

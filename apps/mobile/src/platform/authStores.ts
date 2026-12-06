@@ -57,7 +57,9 @@ export function registerMobileAuthStoreHooks(): () => void {
     const unsubscribeScope = subscribeAuthSessionScope(({ userId }) => {
         // A preceding subscriber may already have started a battle in the new scope.
         if (localBattle && !isCurrentLocalBattleSession()) useMobileGameStore.getState().clearActiveBattle();
-        useMobileGameStore.getState().clearPendingChestReveal();
+        const game = useMobileGameStore.getState();
+        if (game.lastLevelUp) game.clearLastLevelUp();
+        game.clearPendingChestReveal();
         const previous = pendingOwner;
         pendingOwner = userId;
         if (previous !== null && previous !== userId) discardMobilePendingTaskCompletions();

@@ -38,12 +38,15 @@ export function CloudSessionRecoveryGate() {
         </Modal>;
     }
 
-    return <Modal visible={state !== 'ready'} animationType="none" onRequestClose={() => {}}>
+    // On iOS, leaving the startup modal mounted can swallow touches after it closes.
+    if (state === 'ready') return null;
+
+    return <Modal visible animationType="none" onRequestClose={() => {}}>
         {state === 'checking' && passwordRecovery === 'idle'
             ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
                 <ActivityIndicator /><Text>アカウントを確認しています</Text>
             </View>
-            : state !== 'ready' && <SettingsScreen recoveryOnly />}
+            : <SettingsScreen recoveryOnly />}
     </Modal>;
 }
 

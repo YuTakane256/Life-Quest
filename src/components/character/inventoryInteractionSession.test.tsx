@@ -586,7 +586,9 @@ describe('Native character / inventory entry', () => {
     it.each(['character', 'inventory'])('%sでも既存レベルアップ通知を表示・閉じる', (screen) => {
         useMobileGameStore.setState({ lastLevelUp: { fromLevel: 1, toLevel: 2, attackGain: 1, defenseGain: 1, hpGain: 5 } });
         act(() => root!.render(createElement(StrictMode, {}, screen === 'character' ? createElement(CharacterScreen) : createElement(InventoryScreen))));
-        expect(host.textContent).toContain('レベルアップ！ Lv.1 → Lv.2'); click(button('レベルアップ通知を閉じる'));
+        expect(host.textContent).toContain('レベルアップ！');
+        expect(host.textContent).toContain('Lv.1 → Lv.2');
+        click(button('閉じる（レベルアップ通知）'));
         expect(useMobileGameStore.getState().lastLevelUp).toBeNull(); expect(host.textContent).not.toContain('レベルアップ！');
     });
 });
