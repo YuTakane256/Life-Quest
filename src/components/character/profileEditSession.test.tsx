@@ -132,6 +132,35 @@ for (const mobile of [false, true]) describe(`profile edit mobile=${mobile}`, ()
             }
             expect(hp.lastElementChild?.textContent).toBe('1357');
         });
+
+        it.each([
+            [402, 1, 'row', 'column'],
+            [320, 1, 'column', 'row'],
+            [402, 3.2, 'column', 'row'],
+        ] as const)('keeps chest milestones readable at %s pt and font scale %s', (width, fontScale, groupDirection, entryDirection) => {
+            mocks.dimensions = { width, height: 874, fontScale };
+            useMobileGameStore.setState({ gachaCount: 998 });
+            const character = useMobileGameStore.getState().character;
+            mount();
+
+            const count = host.querySelector('[aria-label="タスク消化数 998"]')!;
+            const rainbow = host.querySelector('[aria-label="1000個目 虹色の宝箱まで残り2"]')!;
+            const blue = host.querySelector('[aria-label="1005個目 青色の宝箱まで残り7"]')!;
+            const wood = host.querySelector('[aria-label="1010個目 木の宝箱まで残り12"]')!;
+
+            expect(count.getAttribute('data-direction')).toBe(groupDirection);
+            expect(count.lastElementChild?.textContent).toBe('998');
+            expect(rainbow.parentElement?.getAttribute('data-direction')).toBe(groupDirection);
+            expect([...rainbow.parentElement!.querySelectorAll('[aria-label]')]).toEqual([rainbow, blue, wood]);
+            for (const [milestone, remaining] of [[rainbow, '2'], [blue, '7'], [wood, '12']] as const) {
+                expect(milestone.getAttribute('data-direction')).toBe(entryDirection);
+                const info = [...milestone.querySelectorAll('span')].map((span) => span.textContent);
+                expect(info).toHaveLength(2);
+                expect(groupDirection === 'column' ? info.at(-1) : info[0]).toBe(`残り ${remaining}`);
+            }
+            expect(useMobileGameStore.getState().character).toBe(character);
+            expect(useMobileGameStore.getState().gachaCount).toBe(998);
+        });
     }
     describe('equipped controls', () => {
         it('auto-equip and unequip each update only loadout and send once', () => {
