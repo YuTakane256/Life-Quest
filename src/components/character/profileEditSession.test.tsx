@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { notifyLogin, notifyLogout, resetAuthLifecycleHooks } from '@life-quest/core/authLifecycle';
 import { PROFILE_CHANGED_MESSAGE } from '@life-quest/core/characterProfile';
+import { LIGHT_THEME } from '@life-quest/core/designTokens';
 import { createEquipmentFromTemplate } from '@life-quest/core/equipment';
 import { EQUIPMENT_POOL } from '@life-quest/core/rewards';
 import type { ProfileEditorProps } from './ProfileEditor';
@@ -42,12 +43,18 @@ vi.mock('expo-router', () => ({ useFocusEffect: (setup: () => void | (() => void
 } }));
 vi.mock('react-native', () => {
     type Props = { children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string; onPress?: () => void; disabled?: boolean; style?: { flexDirection?: string }; numberOfLines?: number };
+    type ColorStyle = { color?: string };
+    type TextProps = Omit<Props, 'style'> & { style?: ColorStyle | (ColorStyle | false)[] };
     const box = ({ children, accessibilityLabel, accessibilityRole, style }: Props) => createElement('div', {
         role: accessibilityRole, 'aria-label': accessibilityLabel, 'data-direction': style?.flexDirection,
     }, children);
     return { View: box, ScrollView: box, KeyboardAvoidingView: box, useWindowDimensions: () => mocks.dimensions,
         Modal: ({ children }: Props) => createElement('div', { role: 'dialog' }, children),
-        Image: () => null, Text: ({ children, numberOfLines }: Props) => createElement('span', { 'data-lines': numberOfLines }, children),
+        Image: () => null,
+        Text: ({ children, numberOfLines, style }: TextProps) => {
+            const color = Array.isArray(style) ? Object.assign({}, ...style).color : style?.color;
+            return createElement('span', { 'data-lines': numberOfLines, 'data-color': color }, children);
+        },
         Pressable: ({ children, accessibilityLabel, onPress, disabled }: Props) => createElement('button', { 'aria-label': accessibilityLabel, onClick: onPress, disabled }, children),
         TextInput: ({ value, accessibilityLabel, onChangeText }: { value: string; accessibilityLabel?: string; onChangeText: (text: string) => void }) => createElement('input', { value, 'aria-label': accessibilityLabel, onChange: (event) => onChangeText(event.target.value) }),
         Keyboard: { dismiss: vi.fn() }, Platform: { OS: 'ios' }, StyleSheet: { create: <T,>(value: T) => value },
@@ -151,6 +158,10 @@ for (const mobile of [false, true]) describe(`profile edit mobile=${mobile}`, ()
             expect(count.getAttribute('data-direction')).toBe(groupDirection);
             expect(count.lastElementChild?.textContent).toBe('998');
             expect(rainbow.parentElement?.getAttribute('data-direction')).toBe(groupDirection);
+            const highlightedLabel = [...rainbow.querySelectorAll('span')].find((span) => span.textContent?.includes('虹色の宝箱'));
+            expect(highlightedLabel?.getAttribute('data-color')).toBe(
+                groupDirection === 'column' ? LIGHT_THEME.text.secondary : LIGHT_THEME.accent.gold,
+            );
             expect([...rainbow.parentElement!.querySelectorAll('[aria-label]')]).toEqual([rainbow, blue, wood]);
             for (const [milestone, remaining] of [[rainbow, '2'], [blue, '7'], [wood, '12']] as const) {
                 expect(milestone.getAttribute('data-direction')).toBe(entryDirection);

@@ -221,7 +221,7 @@ export function CharacterOverview({
                                     />
                                 </View>
                                 <View style={s.milestoneDetails}>
-                                    <Text style={[s.milestoneText, isNext && { color: p.accent.gold }]}>
+                                    <Text style={[s.milestoneText, isNext && !compactProfile && { color: p.accent.gold }]}>
                                         {milestone.count}個目{compactProfile ? ' · ' : '\n'}
                                         {milestone.label}
                                     </Text>
