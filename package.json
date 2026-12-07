@@ -58,8 +58,8 @@
     "@life-quest/core": "file:packages/core",
     "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^1.87.0",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
     "react-router-dom": "^7.18.7",
     "zustand": "^5.1.0"
   },
