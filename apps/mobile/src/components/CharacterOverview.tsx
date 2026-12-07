@@ -158,28 +158,28 @@ export function CharacterOverview({
                                 />
                             </View>
                         </View>
-                        <View style={s.statRow}>
-                            {(
-                                [
-                                    ['攻撃', '⚔️', stats.attack],
-                                    ['防御', '🛡️', stats.defense],
-                                    ['HP', '❤️', stats.maxHp],
-                                ] as const
-                            ).map(([label, icon, value]) => (
-                                <View
-                                    key={label}
-                                    style={s.stat}
-                                    accessible
-                                    accessibilityLabel={`${label} ${value}`}
-                                >
-                                    <Text style={s.statLabel}>
-                                        {icon} {label}
-                                    </Text>
-                                    <Text style={s.statValue}>{value}</Text>
-                                </View>
-                            ))}
-                        </View>
                     </View>
+                </View>
+                <View style={s.statRow}>
+                    {(
+                        [
+                            ['攻撃', '⚔️', stats.attack],
+                            ['防御', '🛡️', stats.defense],
+                            ['HP', '❤️', stats.maxHp],
+                        ] as const
+                    ).map(([label, icon, value]) => (
+                        <View
+                            key={label}
+                            style={s.stat}
+                            accessible
+                            accessibilityLabel={`${label} ${value}`}
+                        >
+                            <Text style={s.statLabel}>
+                                {icon} {label}
+                            </Text>
+                            <Text style={s.statValue}>{value}</Text>
+                        </View>
+                    ))}
                 </View>
                 <View style={s.countRow}>
                     <Text style={s.countLabel}>タスク消化数</Text>

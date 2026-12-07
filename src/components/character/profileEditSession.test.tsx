@@ -42,7 +42,9 @@ vi.mock('expo-router', () => ({ useFocusEffect: (setup: () => void | (() => void
 } }));
 vi.mock('react-native', () => {
     type Props = { children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string; onPress?: () => void; disabled?: boolean; style?: { flexDirection?: string }; numberOfLines?: number };
-    const box = ({ children, accessibilityRole, style }: Props) => createElement('div', { role: accessibilityRole, 'data-direction': style?.flexDirection }, children);
+    const box = ({ children, accessibilityLabel, accessibilityRole, style }: Props) => createElement('div', {
+        role: accessibilityRole, 'aria-label': accessibilityLabel, 'data-direction': style?.flexDirection,
+    }, children);
     return { View: box, ScrollView: box, KeyboardAvoidingView: box, useWindowDimensions: () => mocks.dimensions,
         Modal: ({ children }: Props) => createElement('div', { role: 'dialog' }, children),
         Image: () => null, Text: ({ children, numberOfLines }: Props) => createElement('span', { 'data-lines': numberOfLines }, children),
@@ -101,6 +103,34 @@ for (const mobile of [false, true]) describe(`profile edit mobile=${mobile}`, ()
             open();
             expect(editor().name).toBe(longName);
             expect(mocks.enqueue).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            [402, 1, 'row', 'column'],
+            [320, 1, 'column', 'row'],
+            [402, 3.2, 'column', 'row'],
+        ] as const)('uses the full card width for equipped stats at %s pt and font scale %s', (width, fontScale, groupDirection, cellDirection) => {
+            mocks.dimensions = { width, height: 874, fontScale };
+            replace({ baseAttack: 123, baseDefense: 456, baseMaxHp: 1345 });
+            const [equipped] = loadoutItems();
+            setLoadout([{ ...equipped, attackBonus: 5, defenseBonus: 2, hpBonus: 12 }]);
+            mount();
+
+            const attack = host.querySelector('[aria-label="攻撃 128"]')!;
+            const defense = host.querySelector('[aria-label="防御 458"]')!;
+            const hp = host.querySelector('[aria-label="HP 1357"]')!;
+            const group = attack.parentElement!;
+            const name = [...host.querySelectorAll('span')].find((node) => node.textContent === '編集前');
+            const profileRow = name?.parentElement?.parentElement?.parentElement;
+
+            expect(group.parentElement).toBe(profileRow?.parentElement);
+            expect(group.getAttribute('data-direction')).toBe(groupDirection);
+            expect([...group.children]).toEqual([attack, defense, hp]);
+            for (const stat of [attack, defense, hp]) {
+                expect(stat.getAttribute('data-direction')).toBe(cellDirection);
+                expect(stat.querySelector('span:last-child')?.getAttribute('data-lines')).toBeNull();
+            }
+            expect(hp.lastElementChild?.textContent).toBe('1357');
         });
     }
     describe('equipped controls', () => {
