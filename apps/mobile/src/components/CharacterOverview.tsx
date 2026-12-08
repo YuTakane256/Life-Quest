@@ -53,7 +53,8 @@ export function CharacterOverview({
     const activeTitle = useMobileTitleStore((state) => state.activeTitle);
     const { palette: p } = usePalette();
     const { width, fontScale } = useWindowDimensions();
-    const s = characterOverviewStyles(p, width < 360 || fontScale >= 1.5);
+    const compactProfile = width < 360 || fontScale >= 1.5;
+    const s = characterOverviewStyles(p, compactProfile);
     type Owner = { isCurrent: () => boolean; accepts: ReturnType<typeof captureCharacterProfile> };
     const ownerRef = useRef<Owner | null>(null);
     const [draft, setDraft] = useState<(CharacterProfile & { owner: Owner; error: string }) | null>(null);
@@ -181,7 +182,7 @@ export function CharacterOverview({
                         </View>
                     ))}
                 </View>
-                <View style={s.countRow}>
+                <View style={s.countRow} accessible accessibilityLabel={`タスク消化数 ${gachaCount}`}>
                     <Text style={s.countLabel}>タスク消化数</Text>
                     <Text testID="character-task-count" style={s.count}>{gachaCount}</Text>
                 </View>
@@ -193,48 +194,42 @@ export function CharacterOverview({
                         color={p.accent.primary}
                         accessible={false}
                     />
-                    <Text accessibilityRole="header" style={s.heading}>
+                    <Text accessibilityRole="header" style={[s.heading, s.roadmapHeading]}>
                         宝箱ロードマップ
                     </Text>
                 </View>
                 <View style={s.milestones}>
-                    <View style={s.milestoneLine} />
-                    {upcoming.map((milestone, index) => (
-                        <View
-                            key={milestone.count}
-                            style={s.milestone}
-                            accessible
-                            accessibilityLabel={`${milestone.count}個目 ${milestone.label}まで残り${milestone.count - gachaCount}`}
-                        >
-                            <Text style={s.remaining}>
-                                残り {milestone.count - gachaCount}
-                            </Text>
+                    {!compactProfile && <View style={s.milestoneLine} />}
+                    {upcoming.map((milestone, index) => {
+                        const remaining = milestone.count - gachaCount;
+                        const isNext = index === 0;
+                        const remainingLabel = <Text style={s.remaining}>残り {remaining}</Text>;
+                        return (
                             <View
-                                style={[
-                                    s.milestoneCircle,
-                                    index === 0 && {
-                                        borderColor: p.accent.gold,
-                                    },
-                                ]}
+                                key={milestone.count}
+                                style={s.milestone}
+                                accessible
+                                accessibilityLabel={`${milestone.count}個目 ${milestone.label}まで残り${remaining}`}
                             >
-                                <Image
-                                    source={getChestImage(milestone.chestType)!}
-                                    resizeMode="contain"
-                                    style={s.milestoneImage}
-                                    accessible={false}
-                                />
+                                {!compactProfile && remainingLabel}
+                                <View style={[s.milestoneCircle, isNext && { borderColor: p.accent.gold }]}>
+                                    <Image
+                                        source={getChestImage(milestone.chestType)!}
+                                        resizeMode="contain"
+                                        style={s.milestoneImage}
+                                        accessible={false}
+                                    />
+                                </View>
+                                <View style={s.milestoneDetails}>
+                                    <Text style={[s.milestoneText, isNext && !compactProfile && { color: p.accent.gold }]}>
+                                        {milestone.count}個目{compactProfile ? ' · ' : '\n'}
+                                        {milestone.label}
+                                    </Text>
+                                    {compactProfile && remainingLabel}
+                                </View>
                             </View>
-                            <Text
-                                style={[
-                                    s.milestoneText,
-                                    index === 0 && { color: p.accent.gold },
-                                ]}
-                            >
-                                {milestone.count}個目{'\n'}
-                                {milestone.label}
-                            </Text>
-                        </View>
-                    ))}
+                        );
+                    })}
                 </View>
             </View>
             {chests.length > 0 && (

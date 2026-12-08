@@ -126,3 +126,16 @@ iPhone 18 Proシミュレーター（402×874pt）で、攻撃28・防御22・HP
 | ライト・最大文字（修正前） | ライト・最大文字（修正後） | ダーク・最大文字（修正後） | ダーク・標準文字（修正後） |
 | --- | --- | --- | --- |
 | [HPが2行に分かれる](screenshots/character-stats-large-text/ios-light-before.png) | [能力値を1項目ずつ表示](screenshots/character-stats-large-text/ios-light-large.png) | [ダークでHP125を表示](screenshots/character-stats-large-text/ios-dark-large.png) | [3列で攻撃・防御・HPを表示](screenshots/character-stats-large-text/ios-dark-standard.png) |
+
+## タスク消化数と宝箱ロードマップ
+
+Mobileの画面幅が360pt未満、または文字倍率が1.5以上の場合は、タスク消化数のラベルと数字を上下に並べます。宝箱は1件ずつ表示し、種類・目標件数・残り件数が折り返せるようにします。次の宝箱は金色の枠で示し、本文には背景とコントラストのある文字色を使います。通常幅・標準文字では宝箱の3列表示を維持します。
+
+iPhone 18 Proシミュレーター（402×874pt、iOS 27.0）の最大文字サイズで、タスク消化数12の匿名データを確認しました。宝箱の目標は25、50、100件で、残りはそれぞれ13、38、88件です。画像は表示箇所に合わせてスクロールしています。ダークの標準文字でも、3列の表示をシミュレーターで確認しました。
+
+| 表示 | ライト | ダーク |
+| --- | --- | --- |
+| タスク消化数 | [修正前](screenshots/chest-roadmap-large-text/ios-light-before.png) ・ [修正後](screenshots/chest-roadmap-large-text/ios-light-task-count.png) | [修正後](screenshots/chest-roadmap-large-text/ios-dark-task-count.png) |
+| 次の宝箱 | [修正後](screenshots/chest-roadmap-large-text/ios-light-first-chest.png) | [修正後](screenshots/chest-roadmap-large-text/ios-dark-first-chest.png) |
+
+回帰テストでは通常幅、320pt幅、最大文字相当を検証し、タスク消化数998から先の目標と残り件数も確認します。実端末での表示とVoiceOverの読み上げ順は未確認です。
