@@ -21,7 +21,7 @@ export default function CharacterScreen() {
         <ScrollView contentContainerStyle={{ width: '100%', maxWidth: LAYOUT_TOKENS.page.maxWidth, alignSelf: 'center', paddingHorizontal: LAYOUT_TOKENS.page.detailHorizontal, paddingTop: LAYOUT_TOKENS.page.top, paddingBottom: 32, gap: 14 }}>
             <CharacterLevelUpNotice />
             <CharacterOverview openingChestId={openingChestId} errorChestId={errorChestId}
-                onOpenChest={(id) => { void openChest(id); }} onRetryChest={() => { void retry(); }} />
+                onOpenChest={openChest} onRetryChest={retry} />
             <InventorySection embedded />
             <ChestAcquisitionHistory />
         </ScrollView>

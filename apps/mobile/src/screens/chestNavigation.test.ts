@@ -12,6 +12,9 @@ import { useMobileGameStore } from '../stores/useMobileGameStore';
 
 const mocks = vi.hoisted(() => ({ route: 'character', auth: vi.fn(), open: vi.fn(), sync: vi.fn(), push: vi.fn(),
     dimensions: { width: 402, height: 874, fontScale: 1 },
+    announce: vi.fn(),
+    platform: 'ios',
+    appState: { currentState: 'active' },
 }));
 vi.mock('../platform/auth', () => ({ getGameAuthState: mocks.auth,
     startAuthSessionListener: () => () => {}, startMobileAuthLinkListener: () => () => {} }));
@@ -56,7 +59,7 @@ vi.mock('react-native', () => {
     type Styles = LayoutStyle | (LayoutStyle | false)[];
     type Props = {
         children?: ReactNode; accessibilityLabel?: string; onPress?: () => void; disabled?: boolean; visible?: boolean;
-        accessibilityState?: { busy?: boolean }; style?: Styles | ((state: { pressed: boolean }) => Styles);
+        accessibilityLiveRegion?: string; accessibilityState?: { busy?: boolean }; style?: Styles | ((state: { pressed: boolean }) => Styles);
     };
     const layoutProps = (style: Props['style']) => {
         const value = typeof style === 'function' ? style({ pressed: false }) : style;
@@ -66,7 +69,13 @@ vi.mock('react-native', () => {
     const box = ({ children, style }: Props) => createElement('div', layoutProps(style), children);
     const animation = () => ({ start() {}, stop() {} });
     class Value { setValue() {} interpolate() { return '0deg'; } }
-    return { View: box, ScrollView: box, Text: ({ children }: Props) => createElement('span', {}, children), Image: () => null,
+    return {
+        AccessibilityInfo: { announceForAccessibility: mocks.announce },
+        AppState: mocks.appState,
+        Platform: { get OS() { return mocks.platform; } },
+        View: box, ScrollView: box, Image: () => null,
+        Text: ({ children, accessibilityLiveRegion }: Props) =>
+            createElement('span', { 'data-live-region': accessibilityLiveRegion }, children),
         Pressable: ({ children, accessibilityLabel, accessibilityState, onPress, disabled, style }: Props) =>
             createElement('button', { 'aria-label': accessibilityLabel, 'aria-busy': accessibilityState?.busy, onClick: onPress, disabled, ...layoutProps(style) }, children),
         Modal: ({ children, visible }: Props) => visible ? createElement('div', { role: 'dialog' }, children) : null,
@@ -84,7 +93,12 @@ vi.mock('../theme/usePalette', async () => {
 
 const chests = (): ChestReward[] => [1, 2].map((n) => ({ id: `chest-${n}`, chestType: 'wood', label: `試験の木箱${n}`, equipment: null, opened: false, origin: 'cloud' }));
 const result = (itemId = 'item') => ({ itemId, templateId: 'wooden_sword', starterCharacter: false });
-function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((done) => { resolve = done; }); return { resolve, promise }; }
+function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+    return { resolve, reject, promise };
+}
 let root: Root; let host: HTMLDivElement; let mounted: boolean;
 const openLabel = (n = 1) => `試験の木箱${n}を開封する`;
 const retryLabel = '宝箱開封を再送する';
@@ -97,6 +111,8 @@ beforeEach(async () => {
     nativeDisk.clear(); resetAuthLifecycleHooks(); await notifyLogin('a'); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.clearAllMocks();
     mocks.open.mockReset(); mocks.open.mockResolvedValue(result()); mocks.auth.mockReset(); mocks.auth.mockResolvedValue({ kind: 'authenticated', userId: 'a' });
     mocks.dimensions = { width: 402, height: 874, fontScale: 1 };
+    mocks.platform = 'ios';
+    mocks.appState.currentState = 'active';
     resetGame(); host = document.createElement('div'); document.body.append(host); root = createRoot(host); mounted = false;
 });
 afterEach(async () => { if (mounted) await act(async () => root.unmount()); host.remove(); resetAuthLifecycleHooks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -141,6 +157,59 @@ describe('Mobile宝箱：実Root・キャラUI・ストアと画面再作成（n
         expect(mocks.open.mock.calls.map(([id]) => id)).toEqual(['chest-1', 'chest-1']);
         expect(mocks.open.mock.calls[0][1]).toBe(mocks.open.mock.calls[1][1]);
         expect(useMobileGameStore.getState().equipment.map((item) => item.id)).toEqual(['item']);
+    });
+
+    it('iOSでは初回と再送の失敗をそれぞれ一度読み上げ、再描画や成功では読み上げない', async () => {
+        mocks.open.mockRejectedValueOnce(new TypeError('response lost'))
+            .mockRejectedValueOnce(new TypeError('response lost again'));
+        await render();
+        await click(openLabel());
+        const announcement = '開封に失敗しました。「再送」でやり直せます。';
+        expect(mocks.announce.mock.calls).toEqual([[announcement]]);
+
+        await render();
+        expect(mocks.announce).toHaveBeenCalledTimes(1);
+        await click(retryLabel);
+        expect(mocks.announce.mock.calls).toEqual([[announcement], [announcement]]);
+        await click(retryLabel);
+        expect(mocks.announce).toHaveBeenCalledTimes(2);
+        expect(button(retryLabel)).toBeNull();
+        expect(mocks.open).toHaveBeenCalledTimes(3);
+        for (const [id, key] of mocks.open.mock.calls) {
+            expect([id, key]).toEqual(mocks.open.mock.calls[0].slice(0, 2));
+        }
+    });
+
+    it('Androidでは既存の失敗メッセージを読み上げ対象にし、追加の音声通知は行わない', async () => {
+        mocks.platform = 'android';
+        mocks.open.mockRejectedValueOnce(new TypeError('response lost'));
+        await render();
+        await click(openLabel());
+        expect(host.querySelector('[data-live-region="polite"]')?.textContent).toBe('開封に失敗しました。');
+        expect(button(retryLabel)).not.toBeNull();
+        expect(mocks.announce).not.toHaveBeenCalled();
+    });
+
+    it.each(['画面離脱', '離脱後に同じ画面に復帰', 'バックグラウンド', 'アカウント切替'] as const)('%sの後に届いた失敗は読み上げず、復帰時も繰り返さない', async (transition) => {
+        const pending = deferred<never>();
+        mocks.open.mockReturnValueOnce(pending.promise);
+        await render();
+        await click(openLabel());
+        if (transition === '画面離脱' || transition === '離脱後に同じ画面に復帰') await render('tasks');
+        if (transition === '離脱後に同じ画面に復帰') await render();
+        if (transition === 'バックグラウンド') mocks.appState.currentState = 'background';
+        if (transition === 'アカウント切替') {
+            await act(async () => {
+                mocks.auth.mockResolvedValue({ kind: 'authenticated', userId: 'b' });
+                await notifyLogin('b');
+                resetGame();
+            });
+        }
+        await act(async () => pending.reject(new TypeError('late response loss')));
+        mocks.appState.currentState = 'active';
+        await render();
+        expect(button(retryLabel) !== null).toBe(transition !== 'アカウント切替');
+        expect(mocks.announce).not.toHaveBeenCalled();
     });
 
     it('失敗後の画面再作成でも同じ宝箱/キーと再送案内を保持し、明示再送で一度開封する', async () => {
