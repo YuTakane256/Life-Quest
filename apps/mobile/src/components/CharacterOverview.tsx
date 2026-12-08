@@ -80,6 +80,7 @@ export function CharacterOverview({
     );
     const upcoming = getUpcomingMilestones(gachaCount);
     const chests = chestQueue.filter((chest) => !chest.opened);
+    const openingAChest = openingChestId !== null;
     const closeEditor = () => {
         if (!isCurrentDraft()) return;
         Keyboard.dismiss();
@@ -194,7 +195,7 @@ export function CharacterOverview({
                         color={p.accent.primary}
                         accessible={false}
                     />
-                    <Text accessibilityRole="header" style={[s.heading, s.roadmapHeading]}>
+                    <Text accessibilityRole="header" style={[s.heading, s.rowHeading]}>
                         宝箱ロードマップ
                     </Text>
                 </View>
@@ -240,66 +241,53 @@ export function CharacterOverview({
                             color={p.text.primary}
                             accessible={false}
                         />
-                        <Text accessibilityRole="header" style={s.heading}>
+                        <Text accessibilityRole="header" style={[s.heading, s.rowHeading]}>
                             未開封の宝箱 ({chests.length})
                         </Text>
                     </View>
                     <View style={s.chestList}>
-                        {chests.map((chest) => (
-                            <View key={chest.id}>
-                                <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`${chest.label}を開封する`}
-                                    disabled={openingChestId !== null}
-                                    accessibilityState={{
-                                        disabled: openingChestId !== null,
-                                    }}
-                                    onPress={() =>
-                                        onOpenChest(chest.id, chest.label)
-                                    }
-                                    style={({ pressed }) => [
-                                        s.chest,
-                                        (pressed ||
-                                            openingChestId !== null) && {
-                                            opacity: 0.5,
-                                        },
-                                    ]}
-                                >
-                                    <Image
-                                        source={getChestImage(chest.chestType)!}
-                                        resizeMode="contain"
-                                        style={s.chestImage}
-                                        accessible={false}
-                                    />
-                                    <Text style={s.chestLabel}>
-                                        {openingChestId === chest.id
-                                            ? '開封中…'
-                                            : chest.label}
-                                    </Text>
-                                </Pressable>
-                                {errorChestId === chest.id && (
-                                    <View>
-                                        <Text style={s.failure}>
-                                            開封に失敗しました。
-                                        </Text>
-                                        <Pressable
-                                            accessibilityRole="button"
-                                            accessibilityLabel="宝箱開封を再送する"
-                                            onPress={onRetryChest}
-                                        >
-                                            <Text
-                                                style={[
-                                                    s.retry,
-                                                    { textAlign: 'center' },
-                                                ]}
-                                            >
-                                                再送
+                        {chests.map((chest) => {
+                            const opening = openingChestId === chest.id;
+                            return (
+                                <View key={chest.id} style={s.chestEntry}>
+                                    <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`${chest.label}を開封する`}
+                                        disabled={openingAChest}
+                                        accessibilityState={{ disabled: openingAChest, busy: opening }}
+                                        onPress={() => onOpenChest(chest.id, chest.label)}
+                                        style={({ pressed }) => [
+                                            s.chest,
+                                            openingAChest && !opening && s.inactiveChest,
+                                            pressed && s.chestPressed,
+                                        ]}
+                                    >
+                                        <Image
+                                            source={getChestImage(chest.chestType)!}
+                                            resizeMode="contain"
+                                            style={s.chestImage}
+                                            accessible={false}
+                                        />
+                                        <Text style={s.chestLabel}>{opening ? '開封中…' : chest.label}</Text>
+                                    </Pressable>
+                                    {errorChestId === chest.id && (
+                                        <View style={s.chestError}>
+                                            <Text style={s.failure} accessibilityLiveRegion="polite">
+                                                開封に失敗しました。
                                             </Text>
-                                        </Pressable>
-                                    </View>
-                                )}
-                            </View>
-                        ))}
+                                            <Pressable
+                                                accessibilityRole="button"
+                                                accessibilityLabel="宝箱開封を再送する"
+                                                onPress={onRetryChest}
+                                                style={({ pressed }) => [s.retryButton, pressed && s.chestPressed]}
+                                            >
+                                                <Text style={s.retry}>再送</Text>
+                                            </Pressable>
+                                        </View>
+                                    )}
+                                </View>
+                            );
+                        })}
                     </View>
                 </View>
             )}

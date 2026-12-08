@@ -117,3 +117,17 @@ iPhone 18 Proシミュレーター（402×874pt）の最大文字サイズで撮
 | 修正前のキャラ画面 | [能力値の途中で改行](screenshots/mobile-level-up-large-text/ios-light-before.png) | — |
 | 修正後のキャラ画面 | [上昇値と閉じるボタン](screenshots/mobile-level-up-large-text/ios-light-character.png) | [上昇値と閉じるボタン](screenshots/mobile-level-up-large-text/ios-dark-character.png) |
 | 修正後の持ち物画面 | [上昇値と閉じるボタン](screenshots/mobile-level-up-large-text/ios-light-inventory.png) | [上昇値と閉じるボタン](screenshots/mobile-level-up-large-text/ios-dark-inventory.png) |
+
+## Mobileの未開封の宝箱と再送
+
+キャラ画面の未開封の宝箱は、画面幅360pt未満または文字倍率1.5以上で、画像と名前を横に並べた全幅のカードを1件ずつ表示します。標準幅・標準文字では、複数の宝箱を横に並べます。開封中も名前または処理中の表示が読め、処理中のカードには読み上げ用の状態を設定します。
+
+開封失敗の案内と高さ44pt以上の「再送」は対象の宝箱と同じ欄に表示します。既存の開封・再送処理を使います。画面テストでは、長い宝箱名、320pt幅、文字倍率3.2、失敗した宝箱だけの再送、処理中の二重操作防止、同じキーでの再送を確認しました。
+
+iPhone 18 Proシミュレーター（402×874pt、iOS 27.0）の最大文字サイズで、同じ匿名データの青色と木の宝箱を撮影しました。画像は宝箱までスクロールした状態です。
+
+| ライト・修正前 | ライト・修正後 | ダーク・修正後 |
+| --- | --- | --- |
+| [名前の長さでカードの幅が変わる](screenshots/mobile-unopened-chests/ios-light-before.png) | [全幅のカードが1件ずつ並ぶ](screenshots/mobile-unopened-chests/ios-light-after.png) | [ダークでのカード表示](screenshots/mobile-unopened-chests/ios-dark-after.png) |
+
+ライトとダークで青色の宝箱を開けて閉じ、木の宝箱を開けて装備を追加できることを確認しました。通信失敗からの再送は通信を差し替えた画面テストで確認しました。実機とスクリーンリーダーでの読み上げは未確認です。
