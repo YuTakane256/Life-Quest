@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Image, Keyboard, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, AppState, Image, Keyboard, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import {
     Edit2,
     Gem,
@@ -24,6 +24,9 @@ import { characterOverviewStyles } from '../theme/characterOverviewStyles';
 import { usePalette } from '../theme/usePalette';
 import { CharacterProfileEditor } from './CharacterProfileEditor';
 import { useInteractionScope } from '../hooks/useInteractionScope';
+import type { CloudChestOpenOutcome } from '../hooks/useCloudChestOpen';
+
+const CHEST_OPEN_FAILURE_MESSAGE = '開封に失敗しました。';
 
 const slots = {
     weapon: { label: '武器', Icon: Sword },
@@ -39,8 +42,8 @@ export function CharacterOverview({
 }: {
     openingChestId: string | null;
     errorChestId: string | null;
-    onOpenChest: (id: string, label: string) => void;
-    onRetryChest: () => void;
+    onOpenChest: (id: string) => Promise<CloudChestOpenOutcome>;
+    onRetryChest: () => Promise<CloudChestOpenOutcome>;
 }) {
     const {
         character,
@@ -81,6 +84,13 @@ export function CharacterOverview({
     const upcoming = getUpcomingMilestones(gachaCount);
     const chests = chestQueue.filter((chest) => !chest.opened);
     const openingAChest = openingChestId !== null;
+    const runChestAction = async (action: () => Promise<CloudChestOpenOutcome>) => {
+        const isCurrent = interactions.capture();
+        const outcome = await action();
+        if (outcome.status !== 'failed' || Platform.OS !== 'ios' || AppState.currentState !== 'active' || !isCurrent()) return;
+        const unopened = useMobileGameStore.getState().chestQueue.some((chest) => chest.id === outcome.chestId && !chest.opened);
+        if (unopened) AccessibilityInfo.announceForAccessibility(`${CHEST_OPEN_FAILURE_MESSAGE}「再送」でやり直せます。`);
+    };
     const closeEditor = () => {
         if (!isCurrentDraft()) return;
         Keyboard.dismiss();
@@ -255,7 +265,7 @@ export function CharacterOverview({
                                         accessibilityLabel={`${chest.label}を開封する`}
                                         disabled={openingAChest}
                                         accessibilityState={{ disabled: openingAChest, busy: opening }}
-                                        onPress={() => onOpenChest(chest.id, chest.label)}
+                                        onPress={() => { void runChestAction(() => onOpenChest(chest.id)); }}
                                         style={({ pressed }) => [
                                             s.chest,
                                             openingAChest && !opening && s.inactiveChest,
@@ -273,12 +283,12 @@ export function CharacterOverview({
                                     {errorChestId === chest.id && (
                                         <View style={s.chestError}>
                                             <Text style={s.failure} accessibilityLiveRegion="polite">
-                                                開封に失敗しました。
+                                                {CHEST_OPEN_FAILURE_MESSAGE}
                                             </Text>
                                             <Pressable
                                                 accessibilityRole="button"
                                                 accessibilityLabel="宝箱開封を再送する"
-                                                onPress={onRetryChest}
+                                                onPress={() => { void runChestAction(onRetryChest); }}
                                                 style={({ pressed }) => [s.retryButton, pressed && s.chestPressed]}
                                             >
                                                 <Text style={s.retry}>再送</Text>

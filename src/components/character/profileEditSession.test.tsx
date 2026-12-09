@@ -77,7 +77,8 @@ for (const mobile of [false, true]) describe(`profile edit mobile=${mobile}`, ()
         if (mobile) useMobileGameStore.setState({ character: { ...useMobileGameStore.getState().character, ...updates } });
         else useGameStore.setState({ character: { ...useGameStore.getState().character, ...updates } });
     };
-    const mount = () => act(() => root!.render(createElement(StrictMode, null, createElement(MemoryRouter, null, mobile ? createElement(CharacterOverview, { openingChestId: null, errorChestId: null, onOpenChest: () => {}, onRetryChest: () => {} }) : createElement(CharacterPage)))));
+    const unopenedChest = async () => ({ status: 'pending', equipment: null } as const);
+    const mount = () => act(() => root!.render(createElement(StrictMode, null, createElement(MemoryRouter, null, mobile ? createElement(CharacterOverview, { openingChestId: null, errorChestId: null, onOpenChest: unopenedChest, onRetryChest: unopenedChest }) : createElement(CharacterPage)))));
     const open = () => act(() => host.querySelector<HTMLButtonElement>('[aria-label="プロフィールを編集"]')!.click());
     const editor = () => mocks.editor!;
     const loadoutItems = () => [0, 1].map((index) => ({ ...createEquipmentFromTemplate(`loadout-${index}`,

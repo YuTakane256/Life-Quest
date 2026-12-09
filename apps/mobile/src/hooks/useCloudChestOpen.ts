@@ -24,11 +24,10 @@ import { captureAuthSessionGuard } from '@life-quest/core/authLifecycle';
 import { getGameAuthState } from '../platform/auth';
 import { useGameOperationScope } from './useGameOperationScope';
 
-export interface CloudChestOpenOutcome {
-    /** 'opened': 開封確定（equipmentはnullの場合あり＝スターター宝箱等）。'pending': 再送待ち、演出は出さない。 */
-    status: 'opened' | 'pending';
-    equipment: Equipment | null;
-}
+export type CloudChestOpenOutcome =
+    | { status: 'opened'; equipment: Equipment | null }
+    | { status: 'pending'; equipment: null }
+    | { status: 'failed'; equipment: null; chestId: string };
 
 export interface UseCloudChestOpenResult {
     /** 開封処理中のchestId（ボタン無効化用）。開封中でなければnull。 */
@@ -130,11 +129,16 @@ export function useCloudChestOpen(): UseCloudChestOpenResult {
         setOpeningChestId(chestId);
         setErrorChestId(null);
         errorRef.current = null;
+        const fail = (): CloudChestOpenOutcome => {
+            errorRef.current = chestId;
+            setErrorChestId(chestId);
+            return { status: 'failed', equipment: null, chestId };
+        };
         try {
             const auth = await getGameAuthState();
             if (!operation.isActive()) return PENDING;
             if (auth.kind === 'unavailable' || operation.userId !== (auth.kind === 'authenticated' ? auth.userId : null)) {
-                errorRef.current = chestId; setErrorChestId(chestId); return PENDING;
+                return fail();
             }
             if (!useMobileGameStore.getState().chestQueue.some((candidate) => candidate.id === chestId && !candidate.opened)) return PENDING;
             const key = auth.kind === 'authenticated' ? chestOpenRetryKey(auth.userId, chestId) : chestId;
@@ -154,16 +158,11 @@ export function useCloudChestOpen(): UseCloudChestOpenResult {
                 isActive: operation.isActive,
             });
             if (!operation.isActive()) return PENDING;
-            if (tag === 'error') {
-                errorRef.current = chestId;
-                setErrorChestId(chestId);
-                return PENDING;
-            }
+            if (tag === 'error') return fail();
             if (tag === 'discarded' || tag === 'confirmed') return PENDING;
             return { status: 'opened', equipment };
         } catch {
-            if (operation.isActive()) { errorRef.current = chestId; setErrorChestId(chestId); }
-            return PENDING;
+            return operation.isActive() ? fail() : PENDING;
         } finally {
             if (operation.isActive()) setOpeningChestId(null);
             operation.finish();
