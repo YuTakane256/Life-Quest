@@ -17,6 +17,7 @@ const characterScreenModule = '../../../apps/mobile/src/screens/CharacterScreen'
 const { default: CharacterScreen } = await import(characterScreenModule);
 
 const mocks = vi.hoisted(() => ({ alert: vi.fn(), synthesize: vi.fn(), retry: vi.fn(), enqueue: vi.fn(async () => true),
+    dimensions: { width: 402, height: 874, fontScale: 1 },
     hasError: false, recovery: undefined as 'pending' | undefined, blur: () => {}, focus: () => {}, requestClose: () => {}, saleConfirm: () => {}, push: vi.fn(), dismissTo: vi.fn(), actions: new Map<string, () => void>() }));
 vi.mock('../../platform/cloudOutbox', () => ({ enqueueCloudOperation: mocks.enqueue, isWebCloudOutboxActive: () => false }));
 vi.mock('../../../apps/mobile/src/platform/cloudOutbox', () => ({ enqueueCloudOperation: mocks.enqueue, isCloudOutboxActive: () => false }));
@@ -53,16 +54,20 @@ vi.mock('expo-router', () => ({ useRouter: () => ({ push: mocks.push, dismissTo:
     }, [setup]);
 } }));
 vi.mock('react-native', () => {
-    type Props = { children?: ReactNode; onPress?: () => void; disabled?: boolean; accessibilityLabel?: string; accessibilityHint?: string; accessibilityValue?: { text?: string }; accessibilityRole?: string; accessibilityState?: { checked?: boolean; expanded?: boolean }; testID?: string };
-    const box = ({ children }: Props) => createElement('div', {}, children);
+    type Props = { children?: ReactNode; onPress?: () => void; disabled?: boolean; accessibilityLabel?: string; accessibilityHint?: string; accessibilityValue?: { text?: string }; accessibilityRole?: string; accessibilityState?: { checked?: boolean; expanded?: boolean }; testID?: string; style?: unknown };
+    function direction(style: unknown): string | undefined {
+        const styles = Array.isArray(style) ? style : [style];
+        return Object.assign({}, ...styles).flexDirection;
+    }
+    const box = ({ children, style }: Props) => createElement('div', { 'data-direction': direction(style) }, children);
     return { Alert: { alert: mocks.alert }, View: box, ScrollView: box, KeyboardAvoidingView: box, Platform: { OS: 'ios' }, Keyboard: { dismiss: vi.fn() },
-        useWindowDimensions: () => ({ width: 402, height: 874, fontScale: 1 }),
+        useWindowDimensions: () => mocks.dimensions,
         Modal: ({ children, onRequestClose }: Props & { onRequestClose: () => void }) => { mocks.requestClose = onRequestClose; return createElement('div', { role: 'dialog' }, children); },
         Text: ({ children }: Props) => createElement('span', {}, children),
         Image: () => null, StyleSheet: { create: <T,>(value: T) => value },
-        Pressable: ({ children, onPress, disabled, accessibilityLabel, accessibilityHint, accessibilityValue, accessibilityRole, accessibilityState, testID }: Props) => {
+        Pressable: ({ children, onPress, disabled, accessibilityLabel, accessibilityHint, accessibilityValue, accessibilityRole, accessibilityState, testID, style }: Props) => {
             if (accessibilityLabel && onPress) mocks.actions.set(accessibilityLabel, onPress);
-            return createElement('button', { onClick: onPress, disabled, 'aria-label': accessibilityLabel, 'data-accessibility-hint': accessibilityHint, 'data-accessibility-value': accessibilityValue?.text, role: accessibilityRole, 'aria-checked': accessibilityState?.checked, 'aria-expanded': accessibilityState?.expanded, 'data-testid': testID }, children);
+            return createElement('button', { onClick: onPress, disabled, 'aria-label': accessibilityLabel, 'data-accessibility-hint': accessibilityHint, 'data-accessibility-value': accessibilityValue?.text, role: accessibilityRole, 'aria-checked': accessibilityState?.checked, 'aria-expanded': accessibilityState?.expanded, 'data-testid': testID, 'data-direction': direction(style) }, children);
         },
         FlatList: ({ data, renderItem, ListHeaderComponent, ListEmptyComponent, ListFooterComponent }: {
             data: Equipment[]; renderItem: (item: { item: Equipment }) => ReactNode; ListHeaderComponent: ReactNode; ListEmptyComponent: ReactNode; ListFooterComponent: ReactNode;
@@ -84,7 +89,8 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 
 beforeEach(async () => {
     resetAuthLifecycleHooks(); await notifyLogin('a'); vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    vi.clearAllMocks(); mocks.actions.clear(); localStorage.clear(); mocks.hasError = false; mocks.recovery = undefined;
+    vi.clearAllMocks(); mocks.actions.clear();
+    mocks.dimensions = { width: 402, height: 874, fontScale: 1 }; localStorage.clear(); mocks.hasError = false; mocks.recovery = undefined;
     mocks.synthesize.mockResolvedValue(null); mocks.retry.mockResolvedValue(null);
     useGameStore.setState({ equipment: items(), addXp: vi.fn() });
     useMobileGameStore.setState({ equipment: items(), chestQueue: [], hasHydrated: true, lastLevelUp: null, addXp: vi.fn() });
@@ -434,6 +440,51 @@ for (const preview of [false, true]) describe(`Native inventory filter dialogs p
         act(() => { button('合成').click(); oldChoice(); oldOpen(); });
         expect(host.querySelector('[role="dialog"]')).toBeNull(); expect(button('種類：すべて')).toBeTruthy();
         open('slot'); expect(button('種類の選択を閉じる')).toBeTruthy();
+    });
+});
+
+describe('Native inventory item layout', () => {
+    it.each([
+        [402, 1, false, 'row'],
+        [320, 1, false, 'column'],
+        [402, 3.2, false, 'column'],
+        [402, 3.2, true, 'column'],
+    ] as const)('keeps item details and actions usable at %s pt and %s font scale (preview=%s)', (width, fontScale, preview, layout) => {
+        mocks.dimensions = { width, height: 874, fontScale };
+        const equipment = items();
+        const name = '長い名前のついた冒険者の装備';
+        equipment[0] = { ...equipment[0], name };
+        useMobileGameStore.setState({ equipment });
+        act(() => root!.render(createElement(StrictMode, {}, preview ? createElement(CharacterScreen) : createElement(InventoryScreen))));
+
+        const equip = button(`${name}を装備する`);
+        const row = equip.parentElement!;
+        expect(row.dataset.direction).toBe(layout);
+        expect(row.firstElementChild?.textContent).toContain(name);
+        expect(row.firstElementChild?.textContent).toContain('コモン · 武器 · 攻+2');
+        expect(row.lastElementChild).toBe(equip);
+
+        click(button('売却'));
+        const sale = button(`${name}を売却する`);
+        expect(sale.dataset.direction).toBe(layout);
+        expect(sale.firstElementChild?.textContent).toContain(name);
+        expect(sale.lastElementChild?.textContent).toBe('+5 XP');
+        click(sale);
+        expect(mocks.alert).toHaveBeenCalledTimes(1);
+        const [, , actions] = mocks.alert.mock.calls[0];
+        act(() => actions.find((action: { text: string }) => action.text === 'キャンセル').onPress());
+        expect(useMobileGameStore.getState().equipment).toBe(equipment);
+
+        click(button('合成'));
+        const select = button(`${name}を合成素材に選択する`);
+        expect(select.dataset.direction).toBe(layout);
+        click(select);
+        expect(button(`${name}を合成素材に選択解除する`).getAttribute('aria-checked')).toBe('true');
+        expect(useMobileGameStore.getState().equipment).toBe(equipment);
+
+        click(button('合成'));
+        click(button(`${name}を装備する`));
+        expect(useMobileGameStore.getState().equipment.find((entry) => entry.id === equipment[0].id)?.equipped).toBe(true);
     });
 });
 

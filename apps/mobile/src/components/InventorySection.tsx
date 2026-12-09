@@ -51,8 +51,9 @@ export function InventorySection({ embedded = false }: { embedded?: boolean }) {
     const recoveryCanDiscard = recovery === 'unreadable' || recovery === 'pending';
 
     const { palette } = usePalette();
-    const { fontScale } = useWindowDimensions();
-    const styles = useMemo(() => createStyles(palette), [palette]);
+    const { width, fontScale } = useWindowDimensions();
+    const compactItems = width < 360 || fontScale >= 1.5;
+    const styles = useMemo(() => createStyles(palette, compactItems), [palette, compactItems]);
     const [selection, setSelection] = useState<readonly Equipment[]>([]);
     const [selectionNotice, setSelectionNotice] = useState('');
     const [lastReveal, setLastReveal] = useState<Equipment | null>(null);
@@ -386,24 +387,26 @@ function InventoryRow({
         ...(mode === 'sell' ? [`確認後に${SELL_XP_BY_RARITY[item.rarity]}XPを獲得します`] : []),
     ].join('、');
     const content = <>
-                {mode === 'synthesize' && <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-                    style={[styles.checkbox, { borderColor: selected ? palette.rarity[item.rarity] : palette.text.muted, backgroundColor: selected ? palette.rarity[item.rarity] : 'transparent' }]}>
-                    {selected && <Check size={12} color="#000" />}
-                </View>}
-                <ItemIcon templateId={item.templateId} rarity={item.rarity} styles={styles} palette={palette} />
-                <View style={styles.flex}>
-                    <Text style={[styles.itemName, { color: palette.rarity[item.rarity] }]}>{item.name}</Text>
-                    <Text style={styles.itemMeta}>
-                        {RARITY_LABELS[item.rarity]} · {SLOT_LABELS[item.slot]}
-                        {item.attackBonus > 0 ? ` · 攻+${item.attackBonus}` : ''}
-                        {item.defenseBonus > 0 ? ` · 防+${item.defenseBonus}` : ''}
-                        {item.hpBonus > 0 ? ` · HP+${item.hpBonus}` : ''}
-                    </Text>
-                </View>
-                {mode === 'normal' && <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}を装備する`}
-                    onPress={() => onEquip(item)} style={styles.primaryButton}><Text style={styles.activeText}>装備</Text></Pressable>}
-                {mode === 'sell' && <Text style={styles.saleXp}>+{SELL_XP_BY_RARITY[item.rarity]} XP</Text>}
-            </>;
+        <View style={styles.itemDetails}>
+            {mode === 'synthesize' && <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+                style={[styles.checkbox, { borderColor: selected ? palette.rarity[item.rarity] : palette.text.muted, backgroundColor: selected ? palette.rarity[item.rarity] : 'transparent' }]}>
+                {selected && <Check size={12} color="#000" />}
+            </View>}
+            <ItemIcon templateId={item.templateId} rarity={item.rarity} styles={styles} palette={palette} />
+            <View style={styles.itemText}>
+                <Text style={styles.itemName}>{item.name}</Text>
+                <Text style={styles.itemMeta}>
+                    {RARITY_LABELS[item.rarity]} · {SLOT_LABELS[item.slot]}
+                    {item.attackBonus > 0 ? ` · 攻+${item.attackBonus}` : ''}
+                    {item.defenseBonus > 0 ? ` · 防+${item.defenseBonus}` : ''}
+                    {item.hpBonus > 0 ? ` · HP+${item.hpBonus}` : ''}
+                </Text>
+            </View>
+        </View>
+        {mode === 'normal' && <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}を装備する`}
+            onPress={() => onEquip(item)} style={styles.primaryButton}><Text style={styles.activeText}>装備</Text></Pressable>}
+        {mode === 'sell' && <Text style={styles.saleXp}>+{SELL_XP_BY_RARITY[item.rarity]} XP</Text>}
+    </>;
     const rowStyle = [styles.itemRow, {
         borderColor: selected ? palette.rarity[item.rarity] : `${palette.rarity[item.rarity]}33`,
         backgroundColor: selected ? `${palette.rarity[item.rarity]}15` : palette.bg.card,
@@ -445,9 +448,8 @@ function FilterSelect({ kind, value, fontScale, expanded, onOpen, styles, palett
 
 type Styles = ReturnType<typeof createStyles>;
 
-function createStyles(palette: ThemePalette) {
+function createStyles(palette: ThemePalette, compactItems: boolean) {
     return StyleSheet.create({
-    flex: { flex: 1, minWidth: 100 },
     safeArea: { flex: 1, backgroundColor: palette.bg.primary },
     preview: { gap: 8 },
     viewAll: { minHeight: 44, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: palette.border.default, backgroundColor: palette.bg.card },
@@ -482,16 +484,33 @@ function createStyles(palette: ThemePalette) {
     sectionTitle: { color: palette.text.primary, fontSize: 16, fontWeight: '800' },
     hint: { color: palette.text.muted, fontSize: 11, lineHeight: 16 },
     emptyText: { color: palette.text.muted, fontSize: 13, paddingVertical: 8 },
-    itemRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minHeight: 44, gap: 12, backgroundColor: palette.bg.card, borderWidth: 1, borderRadius: 12, padding: 12 },
+    itemRow: {
+        flexDirection: compactItems ? 'column' : 'row',
+        alignItems: compactItems ? 'stretch' : 'center',
+        minHeight: 44,
+        gap: 12,
+        backgroundColor: palette.bg.card,
+        borderWidth: 1,
+        borderRadius: 12,
+        padding: 12,
+    },
+    itemDetails: {
+        flex: compactItems ? undefined : 1,
+        minWidth: 0,
+        flexDirection: 'row',
+        alignItems: compactItems ? 'flex-start' : 'center',
+        gap: 12,
+    },
+    itemText: { flex: 1, minWidth: 0 },
     modeActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     modeActive: { backgroundColor: palette.accent.primary },
     primaryButton: { minWidth: 44, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.accent.primary },
     activeText: { color: 'white', fontSize: 12, fontWeight: '700' },
     synthesizeButton: { marginTop: 8 },
-    saleXp: { color: '#000', backgroundColor: palette.accent.gold, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, fontSize: 12, fontWeight: '700' },
+    saleXp: { alignSelf: compactItems ? 'flex-start' : undefined, color: '#000', backgroundColor: palette.accent.gold, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, fontSize: 12, fontWeight: '700' },
     checkbox: { width: 20, height: 20, borderWidth: 2, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
-    itemName: { fontSize: 14, fontWeight: '700' },
-    itemMeta: { color: palette.text.muted, fontSize: 12, marginTop: 2 },
+    itemName: { color: palette.text.primary, fontSize: 14, fontWeight: '700' },
+    itemMeta: { color: palette.text.secondary, fontSize: 12, marginTop: 2 },
     secondaryButton: { minWidth: 44, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.border.default },
     secondaryButtonText: { color: palette.text.primary, fontSize: 12, fontWeight: '700' },
     dangerButton: { minWidth: 44, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.bg.tertiary, borderWidth: 1, borderColor: palette.text.danger },
