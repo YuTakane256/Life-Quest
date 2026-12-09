@@ -1,13 +1,17 @@
 import { act, createElement, StrictMode, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DARK_THEME, LIGHT_THEME } from '@life-quest/core/designTokens';
 import { createEquipmentFromTemplate } from '@life-quest/core/equipment';
 import { createInitialGameStateSnapshot } from '@life-quest/core/gameState';
 import { EQUIPMENT_POOL, type ChestReward } from '@life-quest/core/rewards';
 import { ChestAcquisitionHistory } from './ChestAcquisitionHistory';
 import { useMobileGameStore } from '../stores/useMobileGameStore';
 
-const mocks = vi.hoisted(() => ({ theme: 'light' as 'light' | 'dark' }));
+const mocks = vi.hoisted(() => ({
+    theme: 'light' as 'light' | 'dark',
+    dimensions: { width: 402, height: 874, fontScale: 1 },
+}));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: {
     getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}),
 } }));
@@ -18,15 +22,21 @@ vi.mock('../theme/usePalette', async () => {
 });
 vi.mock('react-native', () => {
     type Props = { children?: ReactNode; testID?: string; accessibilityLabel?: string; accessibilityRole?: string;
-        numberOfLines?: number; nestedScrollEnabled?: boolean; source?: unknown; style?: Record<string, unknown> };
+        numberOfLines?: number; nestedScrollEnabled?: boolean; source?: unknown; style?: Record<string, unknown> | Record<string, unknown>[] };
+    const flatten = (style: Props['style']): Record<string, unknown> | undefined =>
+        Array.isArray(style) ? Object.assign({}, ...style) : style;
     return {
-        View: ({ children, accessibilityLabel }: Props) => createElement('div', { 'aria-label': accessibilityLabel }, children),
-        Text: ({ children, accessibilityRole, numberOfLines, style }: Props) => createElement('span', {
-            role: accessibilityRole === 'header' ? 'heading' : undefined, 'data-lines': numberOfLines, style: { color: style?.color as string },
+        View: ({ children, accessibilityLabel, testID, style }: Props) => createElement('div', {
+            'aria-label': accessibilityLabel, 'data-testid': testID,
+            style: { borderInlineStartColor: flatten(style)?.borderStartColor as string },
         }, children),
+        Text: ({ children, accessibilityRole, numberOfLines, style }: Props) => createElement('span', {
+            role: accessibilityRole === 'header' ? 'heading' : undefined, 'data-lines': numberOfLines, style: { color: flatten(style)?.color as string },
+        }, children),
+        useWindowDimensions: () => mocks.dimensions,
         Image: ({ source }: Props) => createElement('img', { 'data-source': String(source) }),
         ScrollView: ({ children, testID, nestedScrollEnabled, style }: Props) => createElement('div', {
-            'data-testid': testID, 'data-nested-scroll': nestedScrollEnabled, style: { maxHeight: style?.maxHeight as number },
+            'data-testid': testID, 'data-nested-scroll': nestedScrollEnabled, style: { maxHeight: flatten(style)?.maxHeight as number },
         }, children),
     };
 });
@@ -37,6 +47,7 @@ let host: HTMLDivElement; let root: Root;
 function mount() { act(() => root.render(createElement(StrictMode, {}, createElement(ChestAcquisitionHistory)))); }
 beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    mocks.dimensions = { width: 402, height: 874, fontScale: 1 };
     useMobileGameStore.setState({ ...createInitialGameStateSnapshot(), hasHydrated: true, pendingChestReveal: null, lastLevelUp: null });
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
@@ -79,6 +90,39 @@ for (const theme of ['light', 'dark'] as const) describe(`${theme} acquisition h
         expect(host.textContent).not.toContain('鉄の剣'); expect(host.textContent).toContain('replacement');
         act(() => { useMobileGameStore.setState({ chestQueue: [] }); }); expect(host.textContent).toBe('');
     });
+    it.each([[320, 1], [402, 3.2]])('lets the page scroll the full history at %s pt and font scale %s', (width, fontScale) => {
+        mocks.dimensions = { width, height: 874, fontScale };
+        const longName = '遠い森の奥の古い遺跡で宝箱から手に入れた冒険者の木の剣';
+        const chestQueue = Array.from({ length: 80 }, (_, index) =>
+            chest(`宝箱${index}`, { equipment: { ...item(), name: longName } }));
+        useMobileGameStore.setState({ chestQueue });
+        mount();
+        const list = host.querySelector<HTMLElement>('[data-testid="chest-acquisition-history"]')!;
+        const rows = list.querySelectorAll('[aria-label]');
+        expect(list.dataset.nestedScroll).toBeUndefined();
+        expect(list.style.maxHeight).toBe('');
+        expect(rows).toHaveLength(80);
+        expect(rows[0].getAttribute('aria-label')).toBe(`宝箱79、${longName}`);
+        expect(rows[79].getAttribute('aria-label')).toBe(`宝箱0、${longName}`);
+        expect(rows[0].textContent).toBe(`宝箱79${longName}`);
+        expect(useMobileGameStore.getState().chestQueue).toBe(chestQueue);
+    });
+
+    it('uses readable text colors and keeps the rarity color as an accent', () => {
+        useMobileGameStore.setState({ chestQueue: [chest('rare', { equipment: { ...item(), rarity: 'legendary' } })] });
+        mount();
+        const row = host.querySelector<HTMLElement>('[aria-label="rare、木の剣"]')!;
+        const [label, result] = row.querySelectorAll('span');
+        const palette = theme === 'dark' ? DARK_THEME : LIGHT_THEME;
+        const foreground = document.createElement('span');
+        foreground.style.borderInlineStartColor = palette.rarity.legendary;
+        expect(row.style.borderInlineStartColor).toBe(foreground.style.borderInlineStartColor);
+        foreground.style.color = palette.text.secondary;
+        expect(label.style.color).toBe(foreground.style.color);
+        foreground.style.color = palette.text.primary;
+        expect(result.style.color).toBe(foreground.style.color);
+    });
+
     it('preserves long labels and all retained rows in a bounded nested-scrolling card', () => {
         const name = 'とても長い獲得アイテム名'.repeat(12);
         useMobileGameStore.setState({ chestQueue: Array.from({ length: 80 }, (_, index) => chest(`宝箱${index}`, { equipment: { ...item(), name } })) }); mount();
