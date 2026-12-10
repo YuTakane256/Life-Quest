@@ -9,17 +9,21 @@ const dimensions = vi.hoisted(() => ({ width: 402, fontScale: 1 }));
 
 vi.mock('react-native', async () => {
     const { createElement } = await import('react');
-    type Props = { children?: ReactNode; accessibilityLabel?: string; disabled?: boolean; numberOfLines?: number;
+    type Props = { children?: ReactNode; accessibilityLabel?: string; disabled?: boolean; numberOfLines?: number; accessibilityRole?: string;
         onPress?: () => void; ref?: React.Ref<HTMLDivElement>;
-        style?: React.CSSProperties | (React.CSSProperties | false)[] };
+        style?: TestStyle | ((state: { pressed: boolean }) => TestStyle) };
+    type TestStyle = React.CSSProperties | (React.CSSProperties | false)[];
     const box = ({ children, accessibilityLabel, ref, style }: Props) => {
-        const { flexDirection, height } = Array.isArray(style) ? Object.assign({}, ...style) : style ?? {};
+        const resolvedStyle = typeof style === 'function' ? style({ pressed: false }) : style;
+        const { flexDirection, height } = Array.isArray(resolvedStyle) ? Object.assign({}, ...resolvedStyle) : resolvedStyle ?? {};
         return createElement('div', { 'aria-label': accessibilityLabel, ref, style: { flexDirection, height } }, children);
     };
-    return { View: box, ScrollView: box, useWindowDimensions: () => dimensions, Text: ({ children, numberOfLines, accessibilityLabel }: Props) => createElement('span', { 'data-lines': numberOfLines, 'aria-label': accessibilityLabel }, children), Image: () => null,
-        Pressable: ({ children, accessibilityLabel, disabled, onPress }: Props) => createElement('button', {
-            'aria-label': accessibilityLabel, disabled, onClick: onPress,
-        }, children), StyleSheet: { create: <T>(value: T) => value } };
+    return { View: box, ScrollView: box, useWindowDimensions: () => dimensions, Text: ({ children, numberOfLines, accessibilityLabel, accessibilityRole }: Props) => createElement('span', { 'data-lines': numberOfLines, 'aria-label': accessibilityLabel, role: accessibilityRole === 'header' ? 'heading' : undefined }, children), Image: () => null,
+        Pressable: ({ children, accessibilityLabel, disabled, onPress, style }: Props) => {
+            const resolvedStyle = typeof style === 'function' ? style({ pressed: false }) : style;
+            const { alignSelf } = Array.isArray(resolvedStyle) ? Object.assign({}, ...resolvedStyle) : resolvedStyle ?? {};
+            return createElement('button', { 'aria-label': accessibilityLabel, disabled, onClick: onPress, style: { alignSelf } }, children);
+        }, StyleSheet: { create: <T>(value: T) => value } };
 });
 vi.mock('lucide-react-native', () => ({ ChevronRight: () => null, RotateCcw: () => null, Skull: () => null, Trophy: () => null }));
 vi.mock('../theme/usePalette', async () => {
@@ -32,14 +36,14 @@ const actors: BattleActors = { player: { attack: 20, defense: 10, maxHp: 100 }, 
     enemy: { stage: 1, name: '敵', maxHp: 100, attack: 10, defense: 5, xpReward: 5 } };
 let battle: ActiveMobileBattle;
 const action = vi.fn(); const map = vi.fn(); const start = vi.fn(); const resend = vi.fn();
-function TestBattleOverview({ busy, resolveState }: { busy: boolean; resolveState: 'idle' | 'error' }) {
+function TestBattleOverview({ busy, resolveState }: { busy: boolean; resolveState: 'idle' | 'syncing' | 'done' | 'error' }) {
     const [expandedLogStart, onLogStartChange] = useState<number | null>(null);
     return createElement(BattleOverview, {
         battle, avatar: 'female', busy, resolveState, granted: null, expandedLogStart, onLogStartChange,
         onAction: action, onMap: map, onStart: start, onRetryResolve: resend,
     });
 }
-function render(busy = false, resolveState: 'idle' | 'error' = 'idle') {
+function render(busy = false, resolveState: 'idle' | 'syncing' | 'done' | 'error' = 'idle') {
     act(() => root.render(createElement(StrictMode, {}, createElement(TestBattleOverview, { busy, resolveState }))));
 }
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
@@ -165,6 +169,72 @@ describe('Mobile battle log layout', () => {
         expect(logLabels()).toHaveLength(2);
         act(() => button('マップへ')!.click());
         expect(map).toHaveBeenCalledOnce();
+    });
+});
 
+describe('Mobile battle result reading order', () => {
+    const headings = () => [...host.querySelectorAll('[role="heading"]')].map((heading) => heading.textContent);
+
+    it.each([
+        [320, 1, 'defeat', '敗北...', 'リトライ', 1],
+        [402, 3.2, 'victory', '勝利！', '次へ', 2],
+    ] as const)('puts %s pt and font scale %s results before stage details', (width, fontScale, outcome, title, actionLabel, stage) => {
+        dimensions.width = width;
+        dimensions.fontScale = fontScale;
+        battle.state.outcome = outcome;
+        render();
+
+        const resultAction = button(actionLabel)!;
+        const hp = host.querySelector('[aria-label="勇者 のHP"]')!;
+        expect(headings()[0]).toBe(title);
+        expect(headings()[1]).toContain('ステージ 1');
+        expect(resultAction.compareDocumentPosition(hp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(resultAction.closest('div')?.parentElement?.textContent).toContain('ステージ 1');
+        act(() => resultAction.click());
+        expect(start).toHaveBeenCalledExactlyOnceWith(stage);
+        expect(button('マップへ')!.compareDocumentPosition(hp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('keeps the stage and HP first while fighting and at standard size', () => {
+        dimensions.fontScale = 3.2;
+        render();
+        expect(headings()[0]).toContain('ステージ 1');
+        expect(button('次へ')).toBeNull();
+        expect(button('強撃')).not.toBeNull();
+
+        dimensions.fontScale = 1;
+        battle.state.outcome = 'victory';
+        render();
+        expect(headings()[0]).toContain('ステージ 1');
+        expect(headings()[1]).toBe('勝利！');
+        const log = host.querySelector('[aria-label="バトルログ"]')!;
+        expect(log.compareDocumentPosition(button('次へ')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('keeps the cloud result locked until sync and makes resend a full-width action', () => {
+        dimensions.fontScale = 3.2;
+        battle.state.outcome = 'victory'; battle.rewardMode = 'cloud'; battle.battleAttemptId = 'attempt';
+        render(false, 'syncing');
+        expect(headings()[0]).toBe('勝利！');
+        expect(host.textContent).toContain('報酬を同期中');
+        expect(button('バトル結果の同期を再送する')).toBeNull();
+        expect(button('次へ')?.disabled).toBe(true);
+        expect(button('マップへ')?.disabled).toBe(true);
+
+        render(false, 'error');
+        const resendButton = button('バトル結果の同期を再送する')!;
+        expect(resendButton.style.alignSelf).toBe('stretch');
+        expect(resendButton.compareDocumentPosition(button('次へ')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        act(() => resendButton.click());
+        expect(resend).toHaveBeenCalledOnce();
+        act(() => { button('次へ')!.click(); button('マップへ')!.click(); });
+        expect(start).not.toHaveBeenCalled();
+        expect(map).not.toHaveBeenCalled();
+
+        battle.battleAttemptId = null;
+        render(false, 'done');
+        expect(button('次へ')?.disabled).toBe(false);
+        expect(button('マップへ')?.disabled).toBe(false);
+        expect(button('バトル結果の同期を再送する')).toBeNull();
     });
 });
