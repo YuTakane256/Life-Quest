@@ -224,6 +224,15 @@ export function InventorySection({ embedded = false }: { embedded?: boolean }) {
         );
     }
 
+    const recoveryError = synthHasError || recoveryNeedsRead;
+    const showRecoveryActions = !isSynthesizing && recovery !== 'loading' && (recoveryError || recovery === 'pending');
+    let recoveryStatus: string | undefined;
+    if (isSynthesizing) recoveryStatus = '合成結果を確認しています。';
+    else if (recoveryNeedsRead) recoveryStatus = '保存した合成を読み込めませんでした。';
+    else if (recovery === 'pending') recoveryStatus = '保留中の合成があります。素材を選び直さずに再送できます。';
+    else if (recovery === 'loading') recoveryStatus = '保留中の合成を確認しています。';
+    else if (synthHasError) recoveryStatus = '合成の同期に失敗しました。';
+
     const listHeader = (
         <View style={styles.headerContent}>
             {!embedded && compactItems && pageTitle}
@@ -234,6 +243,44 @@ export function InventorySection({ embedded = false }: { embedded?: boolean }) {
                     <Pressable accessibilityRole="button" accessibilityLabel="入手通知を閉じる" onPress={() => setLastReveal((current) => current === lastReveal ? null : current)} style={styles.closeButton}>
                         <Text style={styles.bannerClose}>×</Text>
                     </Pressable>
+                </View>
+            )}
+
+            {(recoveryStatus || recoveryMessage) && (
+                <View style={styles.recoveryCard}>
+                    {recoveryStatus && (
+                        <Text accessibilityLiveRegion="polite"
+                            style={[styles.recoveryText, showRecoveryActions && recoveryError && styles.recoveryError]}>
+                            {recoveryStatus}
+                        </Text>
+                    )}
+                    {recoveryMessage && <Text accessibilityLiveRegion="polite" style={styles.recoveryText}>{recoveryMessage}</Text>}
+                    {showRecoveryActions && (
+                        <View style={styles.recoveryActions}>
+                            <Pressable accessibilityRole="button"
+                                accessibilityLabel={recoveryNeedsRead ? '保存を再確認' : '装備合成を再送する'}
+                                onPress={() => {
+                                    if (!recoveryNeedsRead) runSynthesis(retrySynthesize);
+                                    else if (isCurrentView()) void reloadRecovery?.();
+                                }}
+                                style={({ pressed }) => [styles.primaryButton, pressed && styles.muted]}>
+                                <Text style={styles.activeText}>{recoveryNeedsRead ? '保存を再確認' : '再送'}</Text>
+                            </Pressable>
+                            {recoveryCanDiscard && (
+                                <Pressable accessibilityRole="button" style={styles.secondaryButton}
+                                    onPress={() => {
+                                        const current = isCurrentView;
+                                        if (!current()) return;
+                                        Alert.alert('この端末の再送を解除しますか？', 'サーバーに届いた合成は取り消されません。', [
+                                            { text: 'キャンセル', style: 'cancel' },
+                                            { text: '保留を解除', style: 'destructive', onPress: () => { if (current()) void discardRecovery?.(); } },
+                                        ]);
+                                    }}>
+                                    <Text style={styles.secondaryButtonText}>保留を解除</Text>
+                                </Pressable>
+                            )}
+                        </View>
+                    )}
                 </View>
             )}
 
@@ -269,30 +316,6 @@ export function InventorySection({ embedded = false }: { embedded?: boolean }) {
             {mode === 'sell' && <Text style={styles.hint}>タップでアイテムを売却しXPに変換</Text>}
             {selectedItems.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="素材の選択を解除" onPress={() => changeView(() => {})} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>素材の選択を解除</Text></Pressable>}
             {selectionNotice ? <Text accessibilityRole="alert" style={styles.hint}>{selectionNotice}</Text> : null}
-            {recoveryMessage ? <Text accessibilityRole="alert" style={styles.hint}>{recoveryMessage}</Text> : null}
-            {isSynthesizing && recovery === 'pending' && <Text style={styles.hint}>合成結果を確認しています。</Text>}
-            {recovery === 'loading' && <Text style={styles.hint}>保留中の合成を確認しています。</Text>}
-            {!isSynthesizing && (synthHasError || recovery === 'pending' || recoveryNeedsRead) && (
-                <View style={styles.sectionHeader}>
-                    <Text style={styles.dangerButtonText}>{recoveryNeedsRead ? '保存した合成を読み込めませんでした。' : recovery === 'pending'
-                        ? '保留中の合成があります。素材を選び直さずに再送できます。' : '合成の同期に失敗しました。'}</Text>
-                    <Pressable accessibilityRole="button" accessibilityLabel={recoveryNeedsRead ? '保存を再確認' : '装備合成を再送する'}
-                        onPress={() => recoveryNeedsRead ? void reloadRecovery?.() : runSynthesis(retrySynthesize)}
-                        style={({ pressed }) => [styles.dangerButton, pressed && styles.muted]}>
-                        <Text style={styles.dangerButtonText}>{recoveryNeedsRead ? '保存を再確認' : '再送'}</Text>
-                    </Pressable>
-                    {recoveryCanDiscard && <Pressable accessibilityRole="button" style={styles.dangerButton}
-                        onPress={() => {
-                            const current = isCurrentView;
-                            Alert.alert('この端末の再送を解除しますか？', 'サーバーに届いた合成は取り消されません。', [
-                                { text: 'キャンセル', style: 'cancel' },
-                                { text: '保留を解除', style: 'destructive', onPress: () => { if (current()) void discardRecovery?.(); } },
-                            ]);
-                        }}>
-                        <Text style={styles.dangerButtonText}>保留を解除</Text>
-                    </Pressable>}
-                </View>
-            )}
         </View>
     );
 
@@ -537,8 +560,14 @@ function createStyles(palette: ThemePalette, compactItems: boolean) {
     itemMeta: { color: palette.text.secondary, fontSize: 12, marginTop: 2 },
     secondaryButton: { minWidth: 44, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.border.default },
     secondaryButtonText: { color: palette.text.primary, fontSize: 12, fontWeight: '700' },
-    dangerButton: { minWidth: 44, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.bg.tertiary, borderWidth: 1, borderColor: palette.text.danger },
-    dangerButtonText: { color: palette.text.danger, fontSize: 12, fontWeight: '700' },
+    recoveryCard: { gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: palette.border.default, backgroundColor: palette.bg.card },
+    recoveryText: { color: palette.text.primary, fontSize: 14, lineHeight: 21 },
+    recoveryError: { color: palette.text.danger },
+    recoveryActions: {
+        flexDirection: compactItems ? 'column' : 'row',
+        flexWrap: compactItems ? 'nowrap' : 'wrap',
+        gap: 8,
+    },
     muted: { opacity: 0.45 },
     });
 }
