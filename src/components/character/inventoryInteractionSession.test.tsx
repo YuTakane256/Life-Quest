@@ -8,6 +8,7 @@ import { EQUIPMENT_POOL } from '@life-quest/core/rewards';
 import { INVENTORY_SELECTION_CHANGED } from '@life-quest/core/inventory';
 import { useGameStore } from '../../stores/useGameStore';
 import { useMobileGameStore } from '../../../apps/mobile/src/stores/useMobileGameStore';
+import type { UseCloudItemSynthesisResult } from '../../../apps/mobile/src/hooks/useCloudItemSynthesis';
 import { InventorySection } from './InventorySection';
 
 // Runtime load keeps Native's static-image declarations out of the Web TS program.
@@ -18,7 +19,8 @@ const { default: CharacterScreen } = await import(characterScreenModule);
 
 const mocks = vi.hoisted(() => ({ alert: vi.fn(), synthesize: vi.fn(), retry: vi.fn(), enqueue: vi.fn(async () => true),
     dimensions: { width: 402, height: 874, fontScale: 1 }, scrollToOffset: vi.fn(),
-    hasError: false, recovery: undefined as 'pending' | undefined, blur: () => {}, focus: () => {}, requestClose: () => {}, saleConfirm: () => {}, push: vi.fn(), dismissTo: vi.fn(), actions: new Map<string, () => void>() }));
+    hasError: false, isSynthesizing: false, recoveryMessage: '', recovery: undefined as UseCloudItemSynthesisResult['recovery'],
+    reloadRecovery: vi.fn(async () => {}), discardRecovery: vi.fn(async () => {}), blur: () => {}, focus: () => {}, requestClose: () => {}, saleConfirm: () => {}, push: vi.fn(), dismissTo: vi.fn(), actions: new Map<string, () => void>() }));
 vi.mock('../../platform/cloudOutbox', () => ({ enqueueCloudOperation: mocks.enqueue, isWebCloudOutboxActive: () => false }));
 vi.mock('../../../apps/mobile/src/platform/cloudOutbox', () => ({ enqueueCloudOperation: mocks.enqueue, isCloudOutboxActive: () => false }));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: {
@@ -28,7 +30,8 @@ vi.mock('../../hooks/useInventorySynthesis', () => ({ useInventorySynthesis: () 
     synthesize: mocks.synthesize, retry: mocks.retry, isSynthesizing: false, hasError: mocks.hasError, recovery: mocks.recovery,
 }) }));
 vi.mock('../../../apps/mobile/src/hooks/useInventorySynthesis', () => ({ useInventorySynthesis: () => ({
-    synthesize: mocks.synthesize, retry: mocks.retry, isSynthesizing: false, hasError: mocks.hasError, recovery: mocks.recovery,
+    synthesize: mocks.synthesize, retry: mocks.retry, isSynthesizing: mocks.isSynthesizing, hasError: mocks.hasError, recovery: mocks.recovery,
+    recoveryMessage: mocks.recoveryMessage, reloadRecovery: mocks.reloadRecovery, discardRecovery: mocks.discardRecovery,
 }) }));
 vi.mock('../../../apps/mobile/src/hooks/useChestOperations', () => ({ useChestOperations: () => ({ openingChestId: null, errorChestId: null, openChest: vi.fn(), retry: vi.fn() }) }));
 vi.mock('../../../apps/mobile/src/components/CharacterOverview', () => ({ CharacterOverview: () => createElement('div', {}, 'プロフィールと成長') }));
@@ -54,7 +57,7 @@ vi.mock('expo-router', () => ({ useRouter: () => ({ push: mocks.push, dismissTo:
     }, [setup]);
 } }));
 vi.mock('react-native', () => {
-    type Props = { children?: ReactNode; onPress?: () => void; disabled?: boolean; accessibilityLabel?: string; accessibilityHint?: string; accessibilityValue?: { text?: string }; accessibilityRole?: string; accessibilityState?: { checked?: boolean; expanded?: boolean }; testID?: string; style?: unknown };
+    type Props = { children?: ReactNode; onPress?: () => void; disabled?: boolean; accessibilityLabel?: string; accessibilityHint?: string; accessibilityLiveRegion?: string; accessibilityValue?: { text?: string }; accessibilityRole?: string; accessibilityState?: { checked?: boolean; expanded?: boolean }; testID?: string; style?: unknown };
     function direction(style: unknown): string | undefined {
         const styles = Array.isArray(style) ? style : [style];
         return Object.assign({}, ...styles).flexDirection;
@@ -63,7 +66,7 @@ vi.mock('react-native', () => {
     return { Alert: { alert: mocks.alert }, View: box, ScrollView: box, KeyboardAvoidingView: box, Platform: { OS: 'ios' }, Keyboard: { dismiss: vi.fn() },
         useWindowDimensions: () => mocks.dimensions,
         Modal: ({ children, onRequestClose }: Props & { onRequestClose: () => void }) => { mocks.requestClose = onRequestClose; return createElement('div', { role: 'dialog' }, children); },
-        Text: ({ children }: Props) => createElement('span', {}, children),
+        Text: ({ children, accessibilityLiveRegion }: Props) => createElement('span', { 'aria-live': accessibilityLiveRegion }, children),
         Image: () => null, StyleSheet: { create: <T,>(value: T) => value },
         Pressable: ({ children, onPress, disabled, accessibilityLabel, accessibilityHint, accessibilityValue, accessibilityRole, accessibilityState, testID, style }: Props) => {
             if (accessibilityLabel && onPress) mocks.actions.set(accessibilityLabel, onPress);
@@ -101,6 +104,7 @@ beforeEach(async () => {
     resetAuthLifecycleHooks(); await notifyLogin('a'); vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.clearAllMocks(); mocks.actions.clear();
     mocks.dimensions = { width: 402, height: 874, fontScale: 1 }; localStorage.clear(); mocks.hasError = false; mocks.recovery = undefined;
+    mocks.isSynthesizing = false; mocks.recoveryMessage = '';
     mocks.synthesize.mockResolvedValue(null); mocks.retry.mockResolvedValue(null);
     useGameStore.setState({ equipment: items(), addXp: vi.fn() });
     useMobileGameStore.setState({ equipment: items(), chestQueue: [], hasHydrated: true, lastLevelUp: null, addXp: vi.fn() });
@@ -543,6 +547,85 @@ describe('Native synthesis action placement', () => {
         else expect(mocks.scrollToOffset).toHaveBeenCalledExactlyOnceWith({ offset: 0, animated: true });
         expect(action.disabled).toBe(true);
         expect(action.textContent).toBe('合成する（0/3）');
+    });
+});
+
+describe('Native synthesis recovery panel', () => {
+    function mount(preview = false) {
+        act(() => root!.render(createElement(StrictMode, {}, preview ? createElement(CharacterScreen) : createElement(InventoryScreen))));
+    }
+
+    it.each([
+        [402, 1, false, 'row'],
+        [320, 1, false, 'column'],
+        [402, 3.2, true, 'column'],
+    ] as const)('places pending recovery before filters at %s pt and %s font scale (preview=%s)', async (width, fontScale, preview, layout) => {
+        mocks.dimensions = { width, height: 568, fontScale };
+        mocks.recovery = 'pending';
+        mount(preview);
+        const retry = button('装備合成を再送する');
+        const release = button('保留を解除');
+        const filters = button('種類：すべて');
+        expect(retry.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(retry.parentElement?.dataset.direction).toBe(layout);
+        expect(retry.nextElementSibling).toBe(release);
+        expect(retry.parentElement?.previousElementSibling?.getAttribute('aria-live')).toBe('polite');
+
+        click(button('合成'));
+        expect(button('選択した3個の装備を合成する').disabled).toBe(true);
+        await act(async () => button('装備合成を再送する').click());
+        expect(mocks.retry).toHaveBeenCalledOnce();
+        expect(mocks.synthesize).not.toHaveBeenCalled();
+    });
+
+    it.each(['unavailable', 'unreadable'] as const)('allows checking the saved operation in the %s state', async (state) => {
+        mocks.recovery = state;
+        mount();
+        expect(host.textContent).toContain('保存した合成を読み込めませんでした。');
+        expect(button('装備合成を再送する')).toBeUndefined();
+        expect(Boolean(button('保留を解除'))).toBe(state === 'unreadable');
+        await act(async () => button('保存を再確認').click());
+        expect(mocks.reloadRecovery).toHaveBeenCalledOnce();
+        expect(mocks.retry).not.toHaveBeenCalled();
+
+        const oldReload = mocks.actions.get('保存を再確認')!;
+        act(() => { button('キャラクター画面に戻る').click(); oldReload(); });
+        expect(mocks.reloadRecovery).toHaveBeenCalledOnce();
+    });
+
+    it('shows checking and completion text before filters without offering a duplicate retry', () => {
+        mocks.recovery = 'pending';
+        mocks.isSynthesizing = true;
+        mount();
+        expect(host.textContent).toContain('合成結果を確認しています。');
+        expect(button('装備合成を再送する')).toBeUndefined();
+        expect(button('保留を解除')).toBeUndefined();
+
+        mocks.recovery = undefined;
+        mocks.isSynthesizing = false;
+        mocks.recoveryMessage = '合成結果を確認しました。同期後に持ち物へ反映されます。';
+        mount();
+        const message = Array.from(host.querySelectorAll('[aria-live="polite"]')).find((node) => node.textContent === mocks.recoveryMessage)!;
+        expect(message.compareDocumentPosition(button('種類：すべて')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(button('装備合成を再送する')).toBeUndefined();
+    });
+
+    it('requires confirmation to discard and ignores confirmation after returning to Character', () => {
+        mocks.recovery = 'pending';
+        mount();
+        click(button('保留を解除'));
+        const [, warning, actions] = mocks.alert.mock.calls.at(-1)!;
+        expect(warning).toBe('サーバーに届いた合成は取り消されません。');
+        expect(mocks.discardRecovery).not.toHaveBeenCalled();
+        const confirm = actions.find((option: { text: string }) => option.text === '保留を解除').onPress;
+        act(confirm);
+        expect(mocks.discardRecovery).toHaveBeenCalledOnce();
+
+        click(button('保留を解除'));
+        const oldConfirm = mocks.alert.mock.calls.at(-1)![2].find((option: { text: string }) => option.text === '保留を解除').onPress;
+        click(button('キャラクター画面に戻る'));
+        act(oldConfirm);
+        expect(mocks.discardRecovery).toHaveBeenCalledOnce();
     });
 });
 
