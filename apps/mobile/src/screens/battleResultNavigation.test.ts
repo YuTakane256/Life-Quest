@@ -11,7 +11,7 @@ import RootLayout from '../../app/_layout';
 import MapScreen from './MapScreen';
 import { useMobileGameStore } from '../stores/useMobileGameStore';
 
-const mocks = vi.hoisted(() => ({ route: 'map', retainMap: false, auth: vi.fn(), start: vi.fn(), resolve: vi.fn() }));
+const mocks = vi.hoisted(() => ({ route: 'map', retainMap: false, fontScale: 1, auth: vi.fn(), start: vi.fn(), resolve: vi.fn() }));
 vi.mock('../platform/auth', () => ({ getBattleAuthState: mocks.auth, getGameAuthState: mocks.auth,
     startAuthSessionListener: () => () => {}, startMobileAuthLinkListener: () => () => {} }));
 vi.mock('../platform/battleCloud', () => ({ startCloudBattleAttempt: mocks.start, resolveCloudBattleAttempt: mocks.resolve }));
@@ -49,14 +49,14 @@ vi.mock('expo-router', () => ({
 vi.mock('react-native', () => {
     type Props = { children?: ReactNode; accessibilityLabel?: string; onPress?: () => void; disabled?: boolean; ref?: React.Ref<HTMLDivElement> };
     const box = ({ children, accessibilityLabel, ref }: Props) => createElement('div', { 'aria-label': accessibilityLabel, ref }, children);
-    return { View: box, ScrollView: box, Text: ({ children }: Props) => createElement('span', {}, children), Image: () => null,
+    return { View: box, ScrollView: box, Text: ({ children, accessibilityLabel }: Props) => createElement('span', { 'aria-label': accessibilityLabel }, children), Image: () => null,
         Pressable: ({ children, accessibilityLabel, onPress, disabled }: Props) => createElement('button', { 'aria-label': accessibilityLabel, onClick: onPress, disabled }, children),
         FlatList: forwardRef(({ data, ListHeaderComponent, renderItem }: { data: unknown[]; ListHeaderComponent: ReactNode; renderItem: (props: { item: unknown }) => ReactNode }, ref) => {
             useImperativeHandle(ref, () => ({ scrollToOffset() {} }));
             return createElement('div', {}, ListHeaderComponent, ...data.map((item, index) => createElement('div', { key: index }, renderItem({ item }))));
         }),
         StyleSheet: { create: <T,>(value: T) => value },
-        useWindowDimensions: () => ({ width: 402, height: 874, fontScale: 1 }),
+        useWindowDimensions: () => ({ width: 402, height: 874, fontScale: mocks.fontScale }),
         AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     };
 });
@@ -85,7 +85,7 @@ async function render(route = 'map') { const first = !mounted; mocks.route = rou
 }
 const retryLabel = 'バトル結果の同期を再送する';
 beforeEach(async () => {
-    nativeDisk.clear(); resetAuthLifecycleHooks(); await notifyLogin('a'); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.useFakeTimers(); vi.clearAllMocks(); mocks.retainMap = false;
+    nativeDisk.clear(); resetAuthLifecycleHooks(); await notifyLogin('a'); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.useFakeTimers(); vi.clearAllMocks(); mocks.retainMap = false; mocks.fontScale = 1;
     mocks.auth.mockResolvedValue({ kind: 'authenticated', userId: 'a' }); mocks.resolve.mockResolvedValue(response()); mocks.start.mockResolvedValue(null);
     useMobileGameStore.setState({ ...createInitialGameStateSnapshot(), hasHydrated: true, activeBattle: terminal(),
         lastLevelUp: null, battleProgress: { battleUnlocked: true, currentStage: 1, maxClearedStage: 0 } });
@@ -224,6 +224,34 @@ describe('Mobile battle results through real root/map and navigation/native stub
         const pending = deferred<unknown>(); mocks.resolve.mockReturnValueOnce(pending.promise); await render(); await render('tasks');
         await act(async () => { await notifyLogin('a'); pending.resolve(response()); });
         expect(useMobileGameStore.getState().character.totalXp).toBe(5); expect(mocks.resolve).toHaveBeenCalledTimes(1);
+    });
+    it('keeps expanded logs through the decisive timed attack and resets them for the next battle', async () => {
+        mocks.fontScale = 3.2;
+        const fight = terminal(null, 'victory', 'local');
+        const before = { ...createBattleEngineState(fight.actors), enemyHp: 1, logs: [
+            { turn: 1, message: '先頭のログ', playerHp: 100, enemyHp: 50 },
+            { turn: 2, message: '直前のログ', playerHp: 100, enemyHp: 1 },
+        ] };
+        const openingLog = () => host.querySelector('[aria-label="ターン 1: 先頭のログ"]');
+        useMobileGameStore.setState({ activeBattle: { ...fight, state: before } });
+        await render();
+        expect(openingLog()).toBeNull();
+        await click('以前のバトルログを表示');
+        expect(openingLog()).not.toBeNull();
+        const previousLogControl = button('最新のバトルログだけ表示');
+
+        await act(async () => vi.advanceTimersByTimeAsync(1000));
+        expect(useMobileGameStore.getState().activeBattle?.state.outcome).toBe('victory');
+        const finishedLogControl = button('最新のバトルログだけ表示');
+        expect(finishedLogControl).toBeTruthy();
+        expect(finishedLogControl).not.toBe(previousLogControl);
+        expect(openingLog()).not.toBeNull();
+        expect(button('マップへ')!.compareDocumentPosition(finishedLogControl!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+        await act(async () => useMobileGameStore.setState({ activeBattle: { ...fight, actors: { ...fight.actors }, state: before } }));
+        expect(openingLog()).toBeNull();
+        expect(button('最新のバトルログだけ表示')).toBeUndefined();
+        expect(button('以前のバトルログを表示')).toBeTruthy();
     });
     it('submits a normal cloud victory once after the timed attack and grants XP only after resolve', async () => {
         const enemy = { ...actors, enemy: { ...actors.enemy, maxHp: 1 } };

@@ -15,3 +15,15 @@
 | ![キャラ名が省略され、スキル名が狭い3列に入る](images/mobile-battle-controls-layout/ios-light-before.png) | ![キャラ名が折り返され、HPバーの下に数値が表示される](images/mobile-battle-controls-layout/ios-light-actors-after.png) | ![スキル名と使用可否が縦に並ぶライト表示](images/mobile-battle-controls-layout/ios-light-skills-after.png) | ![3つのスキル名と使用可否を一続きで表示したダーク画面](images/mobile-battle-controls-layout/ios-dark-skills-after.png) |
 
 最大文字設定では下部タブのラベルも複数行になる。Android・物理端末・スクリーンリーダーでの操作とあわせて、引き続き確認する。
+
+## スマホのバトルログを最大文字でも読む
+
+幅360pt未満または文字倍率1.5以上では、バトルログに最新の記録を1件表示します。「以前のログを表示」を押すと古い記録が最大8件ずつ加わります。自動攻撃で記録が増えても、すでに開いた古い記録が表示から抜けず、ログ欄の内側で勝手に末尾へ移動しません。「最新のログだけ表示」で閉じられます。決着後は結果と「次へ」「マップへ」などの操作をログより前に表示し、同じ戦闘で開いたログは引き継ぎます。次の戦闘は最新1件から始まります。標準幅・標準文字でのログは従来のスクロール欄です。
+
+iPhone 18 Proシミュレーター（402×874pt、iOS 27.0）の最大文字サイズで、匿名の検証データから同じステージ3に挑戦しました。両テーマで古い記録を開き、最初のターンを表示してから最新だけに戻し、マップに戻りました。画像は対象部分までスクロールした状態です。
+
+| ライト・修正前のログ欄 | ライト・修正後の結果とログの入口 | ダーク・修正後の最新ログ |
+| --- | --- | --- |
+| ![一定の高さの欄で記録の末尾だけ見える](images/mobile-battle-log-layout/before-light.png) | ![結果の操作に続いてバトルログを表示](images/mobile-battle-log-layout/after-light.png) | ![複数行に折り返した最新ログ](images/mobile-battle-log-layout/after-dark.png) |
+
+[先頭ターンまで展開したライト画面](images/mobile-battle-log-layout/earlier-light.png)。自動テストでは小画面・最大文字相当、古い記録を開いている途中のログ追加、決着の自動攻撃を挟んだ画面再作成、次戦での表示リセットも確認しました。戦闘の処理や報酬は既存の経路を使います。実機・Android・スクリーンリーダーでの操作は今回の変更では未確認です。

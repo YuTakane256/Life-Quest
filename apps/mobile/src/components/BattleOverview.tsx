@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { ChevronRight, RotateCcw, Skull, Trophy } from 'lucide-react-native';
-import { ENEMY_IMAGE_KEYS, getMapForStage, type BattleAction } from '@life-quest/core/battle';
+import { ENEMY_IMAGE_KEYS, getMapForStage, type BattleAction, type BattleTurnLog } from '@life-quest/core/battle';
 import { getUnlockedBattleSkills } from '@life-quest/core/battleSkills';
 import { getHpDisplayState } from '@life-quest/core/hp';
 import { getHpBarA11y } from '@life-quest/core/progressA11y';
@@ -14,12 +14,16 @@ import { getEnemyImage } from '../assets/mapImages';
 import { getBattleResultView } from '../screens/battleScreenModel';
 import { usePalette } from '../theme/usePalette';
 
-export function BattleOverview({ battle, avatar, busy, resolveState, granted, onAction, onStart, onMap, onRetryResolve }: {
+const EARLIER_LOG_BATCH_SIZE = 8;
+
+export function BattleOverview({ battle, avatar, busy, resolveState, granted, expandedLogStart, onLogStartChange, onAction, onStart, onMap, onRetryResolve }: {
     battle: ActiveMobileBattle;
     avatar: AvatarId;
     busy: boolean;
     resolveState: CloudBattleResolveState;
     granted: boolean | null;
+    expandedLogStart: number | null;
+    onLogStartChange: (index: number | null) => void;
     onAction: (action: BattleAction) => void;
     onStart: (stage: number) => void;
     onMap: () => void;
@@ -37,6 +41,14 @@ export function BattleOverview({ battle, avatar, busy, resolveState, granted, on
     const enemyImage = getEnemyImage(ENEMY_IMAGE_KEYS[battle.stage]);
     const result = getBattleResultView({ outcome: state.outcome, rewardMode: battle.rewardMode,
         attemptId: battle.battleAttemptId, resolveState, granted, xpReward: actors.enemy.xpReward, stage: battle.stage, busy });
+    const latestLogIndex = Math.max(0, state.logs.length - 1);
+    // Keep the first expanded entry stable when automatic turns append new logs.
+    const firstLogIndex = Math.min(expandedLogStart ?? latestLogIndex, latestLogIndex);
+    const renderLog = (entry: BattleTurnLog, index: number) => (
+        <Text key={`${entry.turn}-${index}`} style={s.logLine} accessibilityLabel={`ターン ${entry.turn}: ${entry.message}`}>
+            <Text style={s.logTurn}>[{entry.turn}] </Text>{entry.message}
+        </Text>
+    );
 
     return (
         <View>
@@ -102,14 +114,12 @@ export function BattleOverview({ battle, avatar, busy, resolveState, granted, on
                 </View>
             )}
 
-            <ScrollView ref={logRef} style={[s.log, !ongoing && { height: 128 }]} nestedScrollEnabled accessibilityLabel="バトルログ"
-                onContentSizeChange={() => logRef.current?.scrollToEnd({ animated: false })}>
-                {state.logs.map((entry, index) => (
-                    <Text key={`${entry.turn}-${index}`} style={s.logLine} accessibilityLabel={`ターン ${entry.turn}: ${entry.message}`}>
-                        <Text style={s.logTurn}>[{entry.turn}] </Text>{entry.message}
-                    </Text>
-                ))}
-            </ScrollView>
+            {!compactBattle && (
+                <ScrollView ref={logRef} style={[s.log, ongoing ? s.ongoingLog : s.finishedLog]} nestedScrollEnabled accessibilityLabel="バトルログ"
+                    onContentSizeChange={() => logRef.current?.scrollToEnd({ animated: false })}>
+                    {state.logs.map(renderLog)}
+                </ScrollView>
+            )}
 
             {!ongoing && (
                 <View style={[s.result, { borderColor: victory ? p.accent.gold : p.text.danger }]}>
@@ -134,6 +144,27 @@ export function BattleOverview({ battle, avatar, busy, resolveState, granted, on
                             <Text style={s.backLabel}>マップへ</Text>
                         </Pressable>
                     </View>
+                </View>
+            )}
+            {compactBattle && (
+                <View style={[s.log, s.logCard]}>
+                    <Text style={s.logHeading} accessibilityRole="header">バトルログ</Text>
+                    {firstLogIndex > 0 && (
+                        <Pressable accessibilityRole="button" accessibilityLabel="以前のバトルログを表示"
+                            onPress={() => onLogStartChange(Math.max(0, firstLogIndex - EARLIER_LOG_BATCH_SIZE))}
+                            style={({ pressed }) => [s.logButton, pressed && s.disabled]}>
+                            <Text style={s.logButtonLabel}>以前のログを表示</Text>
+                        </Pressable>
+                    )}
+                    {firstLogIndex < latestLogIndex && (
+                        <Pressable accessibilityRole="button" accessibilityLabel="最新のバトルログだけ表示"
+                            onPress={() => onLogStartChange(null)} style={({ pressed }) => [s.logButton, pressed && s.disabled]}>
+                            <Text style={s.logButtonLabel}>最新のログだけ表示</Text>
+                        </Pressable>
+                    )}
+                    {state.logs.length > 0
+                        ? state.logs.slice(firstLogIndex).map((entry, index) => renderLog(entry, firstLogIndex + index))
+                        : <Text style={s.logLine}>まだバトルログがありません。</Text>}
                 </View>
             )}
         </View>
@@ -191,7 +222,13 @@ function createStyles(p: ThemePalette) {
         skillEmoji: { fontSize: 16 },
         skillName: { fontSize: 11, lineHeight: 14, fontWeight: '700', textAlign: 'center' },
         cooldown: { color: p.text.muted, fontSize: 10 },
-        log: { height: 208, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: p.border.default, backgroundColor: p.bg.card, marginBottom: 16 },
+        log: { padding: 16, borderRadius: 12, borderWidth: 1, borderColor: p.border.default, backgroundColor: p.bg.card, marginBottom: 16 },
+        ongoingLog: { height: 208 },
+        finishedLog: { height: 128 },
+        logCard: { gap: 8 },
+        logHeading: { color: p.text.primary, fontSize: 14, lineHeight: 20, fontWeight: '700' },
+        logButton: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: p.bg.secondary },
+        logButtonLabel: { color: p.text.primary, fontSize: 12, lineHeight: 18, fontWeight: '700', textAlign: 'center' },
         logLine: { color: p.text.secondary, fontSize: 14, lineHeight: 20, paddingVertical: 4 },
         logTurn: { color: p.text.muted },
         result: { borderRadius: 12, borderWidth: 2, backgroundColor: p.bg.card, padding: 20, marginBottom: 16 },
