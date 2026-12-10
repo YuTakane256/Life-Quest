@@ -78,9 +78,53 @@ export function BattleOverview({ battle, avatar, busy, resolveState, granted, ex
         </View>
     );
 
+    const playerHp = getHpDisplayState(state.playerHp, actors.player.maxHp);
+    const skillsCard = ongoing && skills.length > 0 && (
+        <View style={s.skillsCard}>
+            <View style={[s.skillsHeader, compactBattle && s.compactSkillsHeader]}>
+                <Text style={[s.smallHeading, compactBattle && s.compactSkillsHeading]} accessibilityRole="header">スキル</Text>
+                {compactBattle && (
+                    <Text style={s.skillHp} accessibilityLabel={`自分のHP ${playerHp.current} / ${playerHp.max}`}>
+                        HP {playerHp.current} / {playerHp.max}
+                    </Text>
+                )}
+                {state.guardTurnsRemaining > 0 && <Text style={[s.guard, compactBattle && s.compactGuard]}>防御 {state.guardTurnsRemaining}T</Text>}
+            </View>
+            <View style={[s.skillRow, compactBattle && s.column]}>
+                {skills.map((skill) => {
+                    const cooldown = state.skillCooldowns[skill.id] ?? 0;
+                    const disabled = busy || cooldown > 0;
+                    const tone = skill.type === 'damage' ? p.accent.rose : skill.type === 'heal' ? p.accent.emerald : p.accent.sky;
+                    const nameColor = compactBattle ? (disabled ? p.text.secondary : p.text.primary) : (cooldown > 0 ? p.text.muted : tone);
+                    return (
+                        <Pressable key={skill.id} accessibilityRole="button" accessibilityLabel={`${skill.name}${cooldown > 0 ? ` クールダウン${cooldown}` : ''}`}
+                            accessibilityHint={skill.description} accessibilityState={{ disabled }} disabled={disabled}
+                            onPress={() => onAction({ type: 'skill', skillId: skill.id })}
+                            style={({ pressed }) => [s.skill, compactBattle && s.wideSkill,
+                                { borderColor: cooldown > 0 ? p.border.default : tone },
+                                compactBattle && disabled && s.compactDisabledSkill,
+                                (pressed || (!compactBattle && disabled)) && s.disabled]}>
+                            <Text style={s.skillEmoji} allowFontScaling={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                                {skill.type === 'damage' ? '⚔️' : skill.type === 'heal' ? '💚' : '🛡️'}
+                            </Text>
+                            <View style={[s.skillDetails, compactBattle && s.wideSkillDetails]}>
+                                <Text style={[s.skillName, compactBattle && s.startAligned, { color: nameColor }]}>{skill.name}</Text>
+                                <Text style={[s.cooldown, compactBattle && s.compactCooldown]}>{cooldown > 0 ? `あと${cooldown}T` : '使用可'}</Text>
+                            </View>
+                        </Pressable>
+                    );
+                })}
+                {!compactBattle && Array.from({ length: Math.max(0, 3 - skills.length) }, (_, index) => (
+                    <View key={`locked-skill-slot-${index}`} style={s.skillSlot} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                ))}
+            </View>
+        </View>
+    );
+
     return (
         <View>
             {compactBattle && resultCard}
+            {compactBattle && skillsCard}
             <Text style={s.title} accessibilityRole="header">⚔️ {getMapForStage(battle.stage).name} — ステージ {battle.stage}: {actors.enemy.name}</Text>
             <View style={[s.actors, compactBattle && s.column]}>
                 <View style={[s.actorCard, compactBattle && s.wideActorCard]}>
@@ -109,39 +153,7 @@ export function BattleOverview({ battle, avatar, busy, resolveState, granted, ex
                 </View>
             </View>
 
-            {ongoing && skills.length > 0 && (
-                <View style={s.skillsCard}>
-                    <View style={s.skillsHeader}>
-                        <Text style={s.smallHeading} accessibilityRole="header">スキル</Text>
-                        {state.guardTurnsRemaining > 0 && <Text style={s.guard}>防御 {state.guardTurnsRemaining}T</Text>}
-                    </View>
-                    <View style={[s.skillRow, compactBattle && s.column]}>
-                        {skills.map((skill) => {
-                            const cooldown = state.skillCooldowns[skill.id] ?? 0;
-                            const disabled = busy || cooldown > 0;
-                            const tone = skill.type === 'damage' ? p.accent.rose : skill.type === 'heal' ? p.accent.emerald : p.accent.sky;
-                            return (
-                                <Pressable key={skill.id} accessibilityRole="button" accessibilityLabel={`${skill.name}${cooldown > 0 ? ` クールダウン${cooldown}` : ''}`}
-                                    accessibilityHint={skill.description} accessibilityState={{ disabled }} disabled={disabled}
-                                    onPress={() => onAction({ type: 'skill', skillId: skill.id })}
-                                    style={({ pressed }) => [s.skill, compactBattle && s.wideSkill,
-                                        { borderColor: cooldown > 0 ? p.border.default : tone }, (disabled || pressed) && s.disabled]}>
-                                    <Text style={s.skillEmoji} allowFontScaling={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                                        {skill.type === 'damage' ? '⚔️' : skill.type === 'heal' ? '💚' : '🛡️'}
-                                    </Text>
-                                    <View style={[s.skillDetails, compactBattle && s.wideSkillDetails]}>
-                                        <Text style={[s.skillName, compactBattle && s.startAligned, { color: cooldown > 0 ? p.text.muted : tone }]}>{skill.name}</Text>
-                                        <Text style={s.cooldown}>{cooldown > 0 ? `あと${cooldown}T` : '使用可'}</Text>
-                                    </View>
-                                </Pressable>
-                            );
-                        })}
-                        {!compactBattle && Array.from({ length: Math.max(0, 3 - skills.length) }, (_, index) => (
-                            <View key={`locked-skill-slot-${index}`} style={s.skillSlot} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-                        ))}
-                    </View>
-                </View>
-            )}
+            {!compactBattle && skillsCard}
 
             {!compactBattle && (
                 <ScrollView ref={logRef} style={[s.log, ongoing ? s.ongoingLog : s.finishedLog]} nestedScrollEnabled accessibilityLabel="バトルログ"
@@ -216,17 +228,23 @@ function createStyles(p: ThemePalette) {
         hpNumber: { color: p.text.primary, fontSize: 14, lineHeight: 20, fontWeight: '700', minWidth: 40, textAlign: 'right' },
         skillsCard: { backgroundColor: p.bg.card, borderColor: p.border.default, borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 16 },
         skillsHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+        compactSkillsHeader: { flexWrap: 'wrap', alignItems: 'baseline' },
+        compactSkillsHeading: { flex: 0, flexShrink: 1 },
+        skillHp: { color: p.text.primary, fontSize: 12, lineHeight: 16, flexShrink: 1 },
         smallHeading: { color: p.text.primary, fontSize: 14, fontWeight: '700', flex: 1 },
         guard: { color: '#fff', backgroundColor: p.accent.sky, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, fontSize: 10 },
+        compactGuard: { color: p.text.primary, backgroundColor: p.bg.secondary },
         skillRow: { flexDirection: 'row', gap: 8 },
         skillSlot: { flex: 1, minWidth: 0 },
         skill: { flex: 1, minWidth: 0, minHeight: 64, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 8, gap: 4, justifyContent: 'center', alignItems: 'center', borderWidth: 1, backgroundColor: p.bg.secondary },
         wideSkill: { flex: 0, flexDirection: 'row', gap: 10, paddingHorizontal: 12 },
         skillDetails: { alignItems: 'center', gap: 4, minWidth: 0 },
+        compactDisabledSkill: { backgroundColor: p.bg.cardHover },
         wideSkillDetails: { flex: 1, alignItems: 'flex-start' },
         skillEmoji: { fontSize: 16 },
         skillName: { fontSize: 11, lineHeight: 14, fontWeight: '700', textAlign: 'center' },
         cooldown: { color: p.text.muted, fontSize: 10 },
+        compactCooldown: { color: p.text.secondary },
         log: { padding: 16, borderRadius: 12, borderWidth: 1, borderColor: p.border.default, backgroundColor: p.bg.card, marginBottom: 16 },
         ongoingLog: { height: 208 },
         finishedLog: { height: 128 },

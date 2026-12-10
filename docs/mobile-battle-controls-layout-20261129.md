@@ -27,3 +27,15 @@ iPhone 18 Proシミュレーター（402×874pt、iOS 27.0）の最大文字サ�
 | ![一定の高さの欄で記録の末尾だけ見える](images/mobile-battle-log-layout/before-light.png) | ![結果の操作に続いてバトルログを表示](images/mobile-battle-log-layout/after-light.png) | ![複数行に折り返した最新ログ](images/mobile-battle-log-layout/after-dark.png) |
 
 [先頭ターンまで展開したライト画面](images/mobile-battle-log-layout/earlier-light.png)。自動テストでは小画面・最大文字相当、古い記録を開いている途中のログ追加、決着の自動攻撃を挟んだ画面再作成、次戦での表示リセットも確認しました。戦闘の処理や報酬は既存の経路を使います。実機・Android・スクリーンリーダーでの操作は今回の変更では未確認です。
+
+## 戦闘中のスキルと現在HPを先に表示する
+
+幅360pt未満または文字倍率1.5以上では、戦闘中に使えるスキルと自分の現在HP・最大HPを画面の先頭に表示します。ステージ名の詳細と両者のHPカードはその下にあります。使用できないスキルは、使用できるスキルと見分けられるようにしながら、クールダウンの残りターンを読める色で表示します。標準幅・標準文字での表示順は従来どおりです。
+
+iPhone 18 Proシミュレーター（iOS 27.0、402×874pt）の最大文字で、同じ匿名データのステージ10を使いました。ライト・ダークともに戦闘画面を開いた位置でHPを確認し、スクロールせず「防御態勢」を押してクールダウンの表示に変わることを確認しました。決着後にマップへ戻る操作も確認しました。
+
+| ライト・修正前の戦闘開始時 | ライト・修正後のスキル | ダーク・修正後のスキル |
+| --- | --- | --- |
+| ![長いステージ名とHPカードが先頭にあり、スキルが見えない](images/mobile-battle-skills-first/before-light.png) | ![先頭に現在HPと3つのスキルが収まったライト画面](images/mobile-battle-skills-first/after-light.png) | ![スキルと現在HPが先頭にあるダーク画面](images/mobile-battle-skills-first/after-dark.png) |
+
+[防御態勢のクールダウン表示](images/mobile-battle-skills-first/cooldown-dark.png)。自動テストでは標準幅・320pt・最大文字相当の配置、HP更新、使用不可と決着後の表示を確認しました。自動攻撃、スキルの使用条件、クールダウンの計算は既存の処理を使います。実機・Android・スクリーンリーダーでの操作は今回の変更では未確認です。

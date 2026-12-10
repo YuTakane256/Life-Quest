@@ -195,14 +195,12 @@ describe('Mobile battle result reading order', () => {
         expect(button('マップへ')!.compareDocumentPosition(hp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
-    it('keeps the stage and HP first while fighting and at standard size', () => {
-        dimensions.fontScale = 3.2;
+    it('keeps the stage and HP first at standard size', () => {
         render();
         expect(headings()[0]).toContain('ステージ 1');
         expect(button('次へ')).toBeNull();
         expect(button('強撃')).not.toBeNull();
 
-        dimensions.fontScale = 1;
         battle.state.outcome = 'victory';
         render();
         expect(headings()[0]).toContain('ステージ 1');
@@ -236,5 +234,52 @@ describe('Mobile battle result reading order', () => {
         expect(button('次へ')?.disabled).toBe(false);
         expect(button('マップへ')?.disabled).toBe(false);
         expect(button('バトル結果の同期を再送する')).toBeNull();
+    });
+});
+
+describe('Mobile skill controls reading order', () => {
+    it.each([[320, 1], [402, 3.2]])('shows skills and current HP first at %d pt and font scale %s', (width, fontScale) => {
+        dimensions.width = width;
+        dimensions.fontScale = fontScale;
+        battle.state.playerHp = 76;
+        battle.state.guardTurnsRemaining = 1;
+        battle.state.skillCooldowns.first_aid = 2;
+        render();
+
+        const stage = [...host.querySelectorAll('[role="heading"]')].find((heading) => heading.textContent?.includes('ステージ 1'))!;
+        const playerHealth = host.querySelector('[aria-label="自分のHP 76 / 100"]')!;
+        const guard = button('防御態勢')!;
+        const heal = button('応急手当 クールダウン2')!;
+        expect(host.querySelector('[role="heading"]')?.textContent).toBe('スキル');
+        expect(playerHealth.textContent).toBe('HP 76 / 100');
+        expect(host.textContent).toContain('防御 1T');
+        expect(guard.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(host.querySelector('[aria-label="勇者 のHP"]')).not.toBeNull();
+        expect(host.querySelector('[aria-label="敵 のHP"]')).not.toBeNull();
+
+        expect(heal.disabled).toBe(true);
+        act(() => { heal.click(); guard.click(); });
+        expect(action).toHaveBeenCalledExactlyOnceWith({ type: 'skill', skillId: 'guard_stance' });
+
+        battle.state.playerHp = 51;
+        render(true);
+        expect(host.querySelector('[aria-label="自分のHP 51 / 100"]')).not.toBeNull();
+        expect(button('防御態勢')?.disabled).toBe(true);
+        battle.state.outcome = 'defeat';
+        render();
+        expect(host.querySelector('[role="heading"]')?.textContent).toBe('敗北...');
+        expect(host.querySelector('[aria-label^="自分のHP"]')).toBeNull();
+        expect(button('防御態勢')).toBeNull();
+        expect(button('リトライ')).not.toBeNull();
+    });
+
+    it('keeps the standard player and enemy cards before skills with no extra HP text', () => {
+        render();
+        const playerHealth = host.querySelector('[aria-label="勇者 のHP"]')!;
+        const enemyHealth = host.querySelector('[aria-label="敵 のHP"]')!;
+        const guard = button('防御態勢')!;
+        expect(playerHealth.compareDocumentPosition(guard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(enemyHealth.compareDocumentPosition(guard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(host.querySelector('[aria-label^="自分のHP"]')).toBeNull();
     });
 });
