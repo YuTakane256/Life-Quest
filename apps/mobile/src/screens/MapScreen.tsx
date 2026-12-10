@@ -12,6 +12,7 @@ import {
     isMapUnlocked,
     hasPendingBattleResult,
     type BattleAction,
+    type BattleActors,
     type StageDefinition,
 } from '@life-quest/core/battle';
 import { useBattleStart } from '../hooks/useBattleStart';
@@ -44,6 +45,13 @@ export default function MapScreen() {
 
     const [selectedMapId, setSelectedMapId] = useState(() => getMapForStage(battleProgress.currentStage).id);
     const [notice, setNotice] = useState<string | null>(null);
+    // The keyed list resets scrolling on a result; expanded logs belong to the attempt.
+    const [expandedLog, setExpandedLog] = useState<{ actors: BattleActors; start: number } | null>(null);
+    const expandedLogStart = expandedLog && expandedLog.actors === activeBattle?.actors ? expandedLog.start : null;
+    const changeLogStart = (start: number | null) => {
+        if (!activeBattle || useMobileGameStore.getState().activeBattle?.actors !== activeBattle.actors) return;
+        setExpandedLog(start === null ? null : { actors: activeBattle.actors, start });
+    };
     const { isStarting: busy, startError, startStage, retry: retryStart, clearError: clearStartError } = useBattleStart();
     useAutomaticBattle(activeBattle, hasHydrated && !busy);
     const listRef = useRef<FlatList<StageDefinition>>(null);
@@ -156,6 +164,7 @@ export default function MapScreen() {
                             {activeBattle && (
                                 <BattleOverview battle={activeBattle} avatar={character.avatar} busy={busy}
                                     resolveState={resolveState} granted={granted} onAction={handleAction}
+                                    expandedLogStart={expandedLogStart} onLogStartChange={changeLogStart}
                                     onStart={(stage) => void handleStart(stage)} onMap={handleMap} onRetryResolve={retryResolve} />
                             )}
 

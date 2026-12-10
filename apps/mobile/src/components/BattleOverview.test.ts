@@ -1,4 +1,4 @@
-import { act, createElement, StrictMode, type ReactNode } from 'react';
+import { act, createElement, StrictMode, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBattleEngineState, type BattleActors } from '@life-quest/core/battle';
@@ -32,11 +32,15 @@ const actors: BattleActors = { player: { attack: 20, defense: 10, maxHp: 100 }, 
     enemy: { stage: 1, name: '敵', maxHp: 100, attack: 10, defense: 5, xpReward: 5 } };
 let battle: ActiveMobileBattle;
 const action = vi.fn(); const map = vi.fn(); const start = vi.fn(); const resend = vi.fn();
-function render(busy = false, resolveState: 'idle' | 'error' = 'idle') {
-    act(() => root.render(createElement(StrictMode, {}, createElement(BattleOverview, {
-        battle, avatar: 'female', busy, resolveState, granted: null,
+function TestBattleOverview({ busy, resolveState }: { busy: boolean; resolveState: 'idle' | 'error' }) {
+    const [expandedLogStart, onLogStartChange] = useState<number | null>(null);
+    return createElement(BattleOverview, {
+        battle, avatar: 'female', busy, resolveState, granted: null, expandedLogStart, onLogStartChange,
         onAction: action, onMap: map, onStart: start, onRetryResolve: resend,
-    }))));
+    });
+}
+function render(busy = false, resolveState: 'idle' | 'error' = 'idle') {
+    act(() => root.render(createElement(StrictMode, {}, createElement(TestBattleOverview, { busy, resolveState }))));
 }
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 beforeEach(() => {
@@ -150,7 +154,7 @@ describe('Mobile battle log layout', () => {
         expect(button('最新のバトルログだけ表示')).toBeNull();
     });
 
-    it('puts the result actions ahead of expanded compact logs and resets for new actors', () => {
+    it('puts the result actions ahead of expanded compact logs', () => {
         dimensions.fontScale = 3.2;
         battle.state.outcome = 'victory';
         battle.state.logs = [entry(1), entry(2)];
@@ -162,13 +166,5 @@ describe('Mobile battle log layout', () => {
         act(() => button('マップへ')!.click());
         expect(map).toHaveBeenCalledOnce();
 
-        battle.actors = { ...battle.actors };
-        battle.state = createBattleEngineState(battle.actors);
-        render();
-        expect(host.textContent).toContain('まだバトルログがありません。');
-        expect(button('以前のバトルログを表示')).toBeNull();
-        battle.state.logs = [entry(1), entry(2)];
-        render();
-        expect(logLabels()).toEqual(['ターン 2: ターン2の戦闘記録']);
     });
 });

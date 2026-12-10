@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { ChevronRight, RotateCcw, Skull, Trophy } from 'lucide-react-native';
 import { ENEMY_IMAGE_KEYS, getMapForStage, type BattleAction, type BattleTurnLog } from '@life-quest/core/battle';
@@ -16,12 +16,14 @@ import { usePalette } from '../theme/usePalette';
 
 const EARLIER_LOG_BATCH_SIZE = 8;
 
-export function BattleOverview({ battle, avatar, busy, resolveState, granted, onAction, onStart, onMap, onRetryResolve }: {
+export function BattleOverview({ battle, avatar, busy, resolveState, granted, expandedLogStart, onLogStartChange, onAction, onStart, onMap, onRetryResolve }: {
     battle: ActiveMobileBattle;
     avatar: AvatarId;
     busy: boolean;
     resolveState: CloudBattleResolveState;
     granted: boolean | null;
+    expandedLogStart: number | null;
+    onLogStartChange: (index: number | null) => void;
     onAction: (action: BattleAction) => void;
     onStart: (stage: number) => void;
     onMap: () => void;
@@ -32,7 +34,6 @@ export function BattleOverview({ battle, avatar, busy, resolveState, granted, on
     const { width, fontScale } = useWindowDimensions();
     const compactBattle = width < 360 || fontScale >= 1.5;
     const logRef = useRef<ScrollViewInstance>(null);
-    const [logWindow, setLogWindow] = useState<{ actors: ActiveMobileBattle['actors']; start: number } | null>(null);
     const { actors, state } = battle;
     const ongoing = state.outcome === 'ongoing';
     const victory = state.outcome === 'victory';
@@ -42,7 +43,7 @@ export function BattleOverview({ battle, avatar, busy, resolveState, granted, on
         attemptId: battle.battleAttemptId, resolveState, granted, xpReward: actors.enemy.xpReward, stage: battle.stage, busy });
     const latestLogIndex = Math.max(0, state.logs.length - 1);
     // Keep the first expanded entry stable when automatic turns append new logs.
-    const firstLogIndex = logWindow?.actors === actors ? Math.min(logWindow.start, latestLogIndex) : latestLogIndex;
+    const firstLogIndex = Math.min(expandedLogStart ?? latestLogIndex, latestLogIndex);
     const renderLog = (entry: BattleTurnLog, index: number) => (
         <Text key={`${entry.turn}-${index}`} style={s.logLine} accessibilityLabel={`ターン ${entry.turn}: ${entry.message}`}>
             <Text style={s.logTurn}>[{entry.turn}] </Text>{entry.message}
@@ -150,14 +151,14 @@ export function BattleOverview({ battle, avatar, busy, resolveState, granted, on
                     <Text style={s.logHeading} accessibilityRole="header">バトルログ</Text>
                     {firstLogIndex > 0 && (
                         <Pressable accessibilityRole="button" accessibilityLabel="以前のバトルログを表示"
-                            onPress={() => setLogWindow({ actors, start: Math.max(0, firstLogIndex - EARLIER_LOG_BATCH_SIZE) })}
+                            onPress={() => onLogStartChange(Math.max(0, firstLogIndex - EARLIER_LOG_BATCH_SIZE))}
                             style={({ pressed }) => [s.logButton, pressed && s.disabled]}>
                             <Text style={s.logButtonLabel}>以前のログを表示</Text>
                         </Pressable>
                     )}
                     {firstLogIndex < latestLogIndex && (
                         <Pressable accessibilityRole="button" accessibilityLabel="最新のバトルログだけ表示"
-                            onPress={() => setLogWindow(null)} style={({ pressed }) => [s.logButton, pressed && s.disabled]}>
+                            onPress={() => onLogStartChange(null)} style={({ pressed }) => [s.logButton, pressed && s.disabled]}>
                             <Text style={s.logButtonLabel}>最新のログだけ表示</Text>
                         </Pressable>
                     )}
