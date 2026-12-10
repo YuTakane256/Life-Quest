@@ -50,8 +50,37 @@ export function BattleOverview({ battle, avatar, busy, resolveState, granted, ex
         </Text>
     );
 
+    const resultCard = !ongoing && (
+        <View style={[s.result, { borderColor: victory ? p.accent.gold : p.text.danger }]}>
+            {victory ? <Trophy size={compactBattle ? 32 : 48} color={p.accent.gold} style={s.resultIcon} /> : <Skull size={compactBattle ? 32 : 48} color={p.text.danger} style={s.resultIcon} />}
+            <Text style={[s.resultTitle, { color: victory ? p.accent.gold : p.text.danger }]} accessibilityRole="header">{victory ? '勝利！' : '敗北...'}</Text>
+            {compactBattle && <Text style={s.resultStage}>ステージ {battle.stage}</Text>}
+            <Text style={[s.resultMessage, battle.rewardMode === 'cloud' && resolveState === 'error' && s.enemyName]} accessibilityLiveRegion="polite">{result.message}</Text>
+            {result.canResend && (
+                <Pressable accessibilityRole="button" accessibilityLabel="バトル結果の同期を再送する" onPress={onRetryResolve}
+                    style={({ pressed }) => [s.resend, compactBattle && s.next, compactBattle && s.fullResend, pressed && s.disabled]}>
+                    <Text style={compactBattle ? s.nextLabel : s.resendLabel}>再送</Text>
+                </Pressable>
+            )}
+            <View style={[s.resultActions, compactBattle && s.column]}>
+                <Pressable accessibilityRole="button" accessibilityLabel={victory ? result.nextLabel : 'リトライ'}
+                    disabled={!result.canContinue} accessibilityState={{ disabled: !result.canContinue }}
+                    onPress={() => onStart(victory ? result.nextStage : battle.stage)}
+                    style={({ pressed }) => [s.next, !compactBattle && s.nextInRow, (!result.canContinue || pressed) && s.disabled]}>
+                    {victory ? <ChevronRight size={18} color="#fff" /> : <RotateCcw size={18} color="#fff" />}
+                    <Text style={s.nextLabel}>{victory ? result.nextLabel : 'リトライ'}</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="マップへ" accessibilityState={{ disabled: !result.canContinue }}
+                    disabled={!result.canContinue} onPress={onMap} style={({ pressed }) => [s.back, (!result.canContinue || pressed) && s.disabled]}>
+                    <Text style={[s.backLabel, compactBattle && s.compactBackLabel]}>マップへ</Text>
+                </Pressable>
+            </View>
+        </View>
+    );
+
     return (
         <View>
+            {compactBattle && resultCard}
             <Text style={s.title} accessibilityRole="header">⚔️ {getMapForStage(battle.stage).name} — ステージ {battle.stage}: {actors.enemy.name}</Text>
             <View style={[s.actors, compactBattle && s.column]}>
                 <View style={[s.actorCard, compactBattle && s.wideActorCard]}>
@@ -121,31 +150,7 @@ export function BattleOverview({ battle, avatar, busy, resolveState, granted, ex
                 </ScrollView>
             )}
 
-            {!ongoing && (
-                <View style={[s.result, { borderColor: victory ? p.accent.gold : p.text.danger }]}>
-                    {victory ? <Trophy size={48} color={p.accent.gold} style={s.resultIcon} /> : <Skull size={48} color={p.text.danger} style={s.resultIcon} />}
-                    <Text style={[s.resultTitle, { color: victory ? p.accent.gold : p.text.danger }]} accessibilityRole="header">{victory ? '勝利！' : '敗北...'}</Text>
-                    <Text style={[s.resultMessage, battle.rewardMode === 'cloud' && resolveState === 'error' && s.enemyName]} accessibilityLiveRegion="polite">{result.message}</Text>
-                    {result.canResend && (
-                        <Pressable accessibilityRole="button" accessibilityLabel="バトル結果の同期を再送する" onPress={onRetryResolve} style={s.resend}>
-                            <Text style={s.resendLabel}>再送</Text>
-                        </Pressable>
-                    )}
-                    <View style={[s.resultActions, compactBattle && s.column]}>
-                        <Pressable accessibilityRole="button" accessibilityLabel={victory ? result.nextLabel : 'リトライ'}
-                            disabled={!result.canContinue} accessibilityState={{ disabled: !result.canContinue }}
-                            onPress={() => onStart(victory ? result.nextStage : battle.stage)}
-                            style={({ pressed }) => [s.next, !compactBattle && s.nextInRow, (!result.canContinue || pressed) && s.disabled]}>
-                            {victory ? <ChevronRight size={18} color="#fff" /> : <RotateCcw size={18} color="#fff" />}
-                            <Text style={s.nextLabel}>{victory ? result.nextLabel : 'リトライ'}</Text>
-                        </Pressable>
-                        <Pressable accessibilityRole="button" accessibilityLabel="マップへ" accessibilityState={{ disabled: !result.canContinue }}
-                            disabled={!result.canContinue} onPress={onMap} style={({ pressed }) => [s.back, (!result.canContinue || pressed) && s.disabled]}>
-                            <Text style={s.backLabel}>マップへ</Text>
-                        </Pressable>
-                    </View>
-                </View>
-            )}
+            {!compactBattle && resultCard}
             {compactBattle && (
                 <View style={[s.log, s.logCard]}>
                     <Text style={s.logHeading} accessibilityRole="header">バトルログ</Text>
@@ -234,8 +239,10 @@ function createStyles(p: ThemePalette) {
         result: { borderRadius: 12, borderWidth: 2, backgroundColor: p.bg.card, padding: 20, marginBottom: 16 },
         resultIcon: { alignSelf: 'center', marginBottom: 8 },
         resultTitle: { fontSize: 20, lineHeight: 28, fontWeight: '700', textAlign: 'center', marginBottom: 4 },
+        resultStage: { color: p.text.secondary, fontSize: 12, lineHeight: 18, textAlign: 'center', marginBottom: 4 },
         resultMessage: { color: p.text.secondary, fontSize: 14, lineHeight: 20, textAlign: 'center', marginBottom: 16 },
         resend: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', marginBottom: 8 },
+        fullResend: { alignSelf: 'stretch' },
         resendLabel: { color: p.accent.primary, fontSize: 14, textDecorationLine: 'underline' },
         resultActions: { flexDirection: 'row', gap: 8 },
         next: { flexDirection: 'row', minWidth: 0, alignItems: 'center', justifyContent: 'center', minHeight: 48, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 8, backgroundColor: p.accent.primary },
@@ -243,6 +250,7 @@ function createStyles(p: ThemePalette) {
         nextLabel: { color: '#fff', fontSize: 16, fontWeight: '500', flexShrink: 1, textAlign: 'center' },
         back: { minWidth: 0, flexShrink: 1, minHeight: 48, paddingHorizontal: 20, paddingVertical: 12, justifyContent: 'center', alignItems: 'center', borderRadius: 8, backgroundColor: p.bg.secondary },
         backLabel: { color: p.text.muted, fontSize: 16, textAlign: 'center' },
+        compactBackLabel: { color: p.text.primary },
         disabled: { opacity: 0.45 },
     });
 }
