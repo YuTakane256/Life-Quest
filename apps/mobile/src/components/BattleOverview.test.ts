@@ -13,10 +13,10 @@ vi.mock('react-native', async () => {
         onPress?: () => void; ref?: React.Ref<HTMLDivElement>;
         style?: React.CSSProperties | (React.CSSProperties | false)[] };
     const box = ({ children, accessibilityLabel, ref, style }: Props) => {
-        const { flexDirection } = Array.isArray(style) ? Object.assign({}, ...style) : style ?? {};
-        return createElement('div', { 'aria-label': accessibilityLabel, ref, style: { flexDirection } }, children);
+        const { flexDirection, height } = Array.isArray(style) ? Object.assign({}, ...style) : style ?? {};
+        return createElement('div', { 'aria-label': accessibilityLabel, ref, style: { flexDirection, height } }, children);
     };
-    return { View: box, ScrollView: box, useWindowDimensions: () => dimensions, Text: ({ children, numberOfLines }: Props) => createElement('span', { 'data-lines': numberOfLines }, children), Image: () => null,
+    return { View: box, ScrollView: box, useWindowDimensions: () => dimensions, Text: ({ children, numberOfLines, accessibilityLabel }: Props) => createElement('span', { 'data-lines': numberOfLines, 'aria-label': accessibilityLabel }, children), Image: () => null,
         Pressable: ({ children, accessibilityLabel, disabled, onPress }: Props) => createElement('button', {
             'aria-label': accessibilityLabel, disabled, onClick: onPress,
         }, children), StyleSheet: { create: <T>(value: T) => value } };
@@ -105,5 +105,70 @@ describe('Mobile戦闘中の操作をWebに揃える', () => {
         battle.state.outcome = 'victory'; battle.rewardMode = 'cloud'; battle.battleAttemptId = 'attempt'; render(false, 'error');
         expect(button('次へ')?.disabled).toBe(true); expect(button('マップへ')?.disabled).toBe(true);
         act(() => button('バトル結果の同期を再送する')!.click()); expect(resend).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('Mobile battle log layout', () => {
+    function entry(turn: number) {
+        return { turn, message: `ターン${turn}の戦闘記録`, playerHp: 100 - turn, enemyHp: 100 - turn };
+    }
+    const logLabels = () => Array.from(host.querySelectorAll('[aria-label^="ターン "]'), (row) => row.getAttribute('aria-label'));
+
+    it('keeps the full scrolling log at standard width before and after battle', () => {
+        battle.state.logs = [entry(1), entry(2)];
+        render();
+        expect(host.querySelector<HTMLElement>('[aria-label="バトルログ"]')?.style.height).toBe('208px');
+        expect(logLabels()).toEqual(['ターン 1: ターン1の戦闘記録', 'ターン 2: ターン2の戦闘記録']);
+        expect(button('以前のバトルログを表示')).toBeNull();
+        battle.state.outcome = 'victory';
+        render();
+        expect(host.querySelector<HTMLElement>('[aria-label="バトルログ"]')?.style.height).toBe('128px');
+    });
+
+    it.each([[320, 1], [402, 3.2]])('keeps compact logs readable at %d pt and font scale %s', (width, fontScale) => {
+        dimensions.width = width; dimensions.fontScale = fontScale;
+        battle.state.logs = Array.from({ length: 12 }, (_, index) => entry(index + 1));
+        render();
+        expect(host.querySelector('[aria-label="バトルログ"]')).toBeNull();
+        expect(logLabels()).toEqual(['ターン 12: ターン12の戦闘記録']);
+        act(() => button('以前のバトルログを表示')!.click());
+        expect(logLabels()).toHaveLength(9);
+        expect(logLabels()[0]).toBe('ターン 4: ターン4の戦闘記録');
+
+        battle.state.logs = [...battle.state.logs, entry(13)];
+        render();
+        expect(logLabels()).toHaveLength(10);
+        expect(logLabels()[0]).toBe('ターン 4: ターン4の戦闘記録');
+        expect(logLabels().at(-1)).toBe('ターン 13: ターン13の戦闘記録');
+        act(() => button('以前のバトルログを表示')!.click());
+        expect(logLabels()).toHaveLength(13);
+        expect(logLabels()[0]).toBe('ターン 1: ターン1の戦闘記録');
+        expect(button('以前のバトルログを表示')).toBeNull();
+
+        act(() => button('最新のバトルログだけ表示')!.click());
+        expect(logLabels()).toEqual(['ターン 13: ターン13の戦闘記録']);
+        expect(button('最新のバトルログだけ表示')).toBeNull();
+    });
+
+    it('puts the result actions ahead of expanded compact logs and resets for new actors', () => {
+        dimensions.fontScale = 3.2;
+        battle.state.outcome = 'victory';
+        battle.state.logs = [entry(1), entry(2)];
+        render();
+        const previous = button('以前のバトルログを表示')!;
+        expect(button('マップへ')!.compareDocumentPosition(previous) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        act(() => previous.click());
+        expect(logLabels()).toHaveLength(2);
+        act(() => button('マップへ')!.click());
+        expect(map).toHaveBeenCalledOnce();
+
+        battle.actors = { ...battle.actors };
+        battle.state = createBattleEngineState(battle.actors);
+        render();
+        expect(host.textContent).toContain('まだバトルログがありません。');
+        expect(button('以前のバトルログを表示')).toBeNull();
+        battle.state.logs = [entry(1), entry(2)];
+        render();
+        expect(logLabels()).toEqual(['ターン 2: ターン2の戦闘記録']);
     });
 });
