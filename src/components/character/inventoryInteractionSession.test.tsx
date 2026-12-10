@@ -1,4 +1,4 @@
-import { act, createElement, StrictMode, useEffect, type ReactNode } from 'react';
+import { act, createElement, StrictMode, useEffect, useImperativeHandle, type ReactNode, type Ref } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,7 @@ const characterScreenModule = '../../../apps/mobile/src/screens/CharacterScreen'
 const { default: CharacterScreen } = await import(characterScreenModule);
 
 const mocks = vi.hoisted(() => ({ alert: vi.fn(), synthesize: vi.fn(), retry: vi.fn(), enqueue: vi.fn(async () => true),
-    dimensions: { width: 402, height: 874, fontScale: 1 },
+    dimensions: { width: 402, height: 874, fontScale: 1 }, scrollToOffset: vi.fn(),
     hasError: false, recovery: undefined as 'pending' | undefined, blur: () => {}, focus: () => {}, requestClose: () => {}, saleConfirm: () => {}, push: vi.fn(), dismissTo: vi.fn(), actions: new Map<string, () => void>() }));
 vi.mock('../../platform/cloudOutbox', () => ({ enqueueCloudOperation: mocks.enqueue, isWebCloudOutboxActive: () => false }));
 vi.mock('../../../apps/mobile/src/platform/cloudOutbox', () => ({ enqueueCloudOperation: mocks.enqueue, isCloudOutboxActive: () => false }));
@@ -69,9 +69,19 @@ vi.mock('react-native', () => {
             if (accessibilityLabel && onPress) mocks.actions.set(accessibilityLabel, onPress);
             return createElement('button', { onClick: onPress, disabled, 'aria-label': accessibilityLabel, 'data-accessibility-hint': accessibilityHint, 'data-accessibility-value': accessibilityValue?.text, role: accessibilityRole, 'aria-checked': accessibilityState?.checked, 'aria-expanded': accessibilityState?.expanded, 'data-testid': testID, 'data-direction': direction(style) }, children);
         },
-        FlatList: ({ data, renderItem, ListHeaderComponent, ListEmptyComponent, ListFooterComponent }: {
-            data: Equipment[]; renderItem: (item: { item: Equipment }) => ReactNode; ListHeaderComponent: ReactNode; ListEmptyComponent: ReactNode; ListFooterComponent: ReactNode;
-        }) => createElement('div', { 'data-flat-list': true }, ListHeaderComponent, data.length ? data.map((item) => createElement('div', { key: item.id }, renderItem({ item }))) : ListEmptyComponent, ListFooterComponent),
+        FlatList: ({ ref, data, renderItem, ListHeaderComponent, ListEmptyComponent, ListFooterComponent }: {
+            ref?: Ref<{ scrollToOffset: typeof mocks.scrollToOffset }>;
+            data: Equipment[];
+            renderItem: (item: { item: Equipment }) => ReactNode;
+            ListHeaderComponent: ReactNode;
+            ListEmptyComponent: ReactNode;
+            ListFooterComponent?: ReactNode;
+        }) => {
+            useImperativeHandle(ref, () => ({ scrollToOffset: mocks.scrollToOffset }), []);
+            return createElement('div', { 'data-flat-list': true }, ListHeaderComponent,
+                data.length ? data.map((item) => createElement('div', { key: item.id }, renderItem({ item }))) : ListEmptyComponent,
+                ListFooterComponent);
+        },
     };
 });
 
@@ -225,7 +235,8 @@ for (const platform of ['web', 'native', 'preview'] as const) {
             it.each(['売却', '合成'])('%s行の読み上げ説明で同名の異なる性能を区別できる', (mode) => {
                 setEquipment([items()[0], { ...items()[1], rarity: 'uncommon', slot: 'armor', attackBonus: 7, defenseBonus: 9, hpBonus: 12 }]);
                 mount(); click(button(mode));
-                const rows = Array.from(host.querySelectorAll('[data-accessibility-value]'));
+                const rowLabel = mode === '売却' ? 'を売却する' : 'を合成素材に選択する';
+                const rows = Array.from(host.querySelectorAll(`[data-accessibility-value][aria-label$="${rowLabel}"]`));
                 expect(rows).toHaveLength(2);
                 const descriptions = rows.map((row) => row.getAttribute('data-accessibility-value'));
                 expect(descriptions).toContain(mode === '売却' ? 'コモン、武器、攻撃力+2、確認後に5XPを獲得します' : 'コモン、武器、攻撃力+2');
@@ -485,6 +496,53 @@ describe('Native inventory item layout', () => {
         click(button('合成'));
         click(button(`${name}を装備する`));
         expect(useMobileGameStore.getState().equipment.find((entry) => entry.id === equipment[0].id)?.equipped).toBe(true);
+    });
+});
+
+describe('Native synthesis action placement', () => {
+    it.each([false, true])('keeps one count and action during material selection (preview=%s)', async (preview) => {
+        mocks.dimensions = { width: 320, height: 568, fontScale: 3.2 };
+        const equipment = items();
+        act(() => root!.render(createElement(StrictMode, {}, preview ? createElement(CharacterScreen) : createElement(InventoryScreen))));
+        const actionLabel = '選択した3個の装備を合成する';
+        expect(button(actionLabel)).toBeUndefined();
+        click(button('合成'));
+
+        const action = button(actionLabel);
+        expect(host.querySelectorAll(`[aria-label="${actionLabel}"]`)).toHaveLength(1);
+        const list = host.querySelector('[data-flat-list]');
+        if (preview) {
+            expect(list).toBeNull();
+            expect(button('インベントリを開く').nextElementSibling).toBe(action);
+        } else {
+            expect(list?.nextElementSibling?.firstElementChild).toBe(action);
+            const title = Array.from(list!.querySelectorAll('span')).find((text) => text.textContent === 'インベントリ');
+            expect(title).toBeTruthy();
+            expect(list!.contains(button('キャラクター画面に戻る'))).toBe(false);
+        }
+        expect(action.disabled).toBe(true);
+        expect(action.getAttribute('data-accessibility-value')).toBe('素材を3個中0個選択済み');
+        for (const material of host.querySelectorAll<HTMLElement>('[aria-label="木の剣を合成素材に選択する"]')) click(material);
+        expect(action.disabled).toBe(false);
+        expect(action.textContent).toBe('合成する（3/3）');
+        expect(action.getAttribute('data-accessibility-value')).toBe('素材を3個中3個選択済み');
+
+        click(action);
+        const [, , cancelled] = mocks.alert.mock.calls.at(-1)!;
+        act(() => cancelled.find((option: { text: string }) => option.text === 'キャンセル').onPress());
+        expect(action.disabled).toBe(false);
+        expect(mocks.scrollToOffset).not.toHaveBeenCalled();
+        expect(mocks.synthesize).not.toHaveBeenCalled();
+
+        click(action);
+        const [, , confirmed] = mocks.alert.mock.calls.at(-1)!;
+        const confirm = confirmed.find((option: { text: string }) => option.text === '合成する').onPress;
+        await act(async () => { confirm(); confirm(); });
+        expect(mocks.synthesize).toHaveBeenCalledExactlyOnceWith(equipment.map((item) => item.id));
+        if (preview) expect(mocks.scrollToOffset).not.toHaveBeenCalled();
+        else expect(mocks.scrollToOffset).toHaveBeenCalledExactlyOnceWith({ offset: 0, animated: true });
+        expect(action.disabled).toBe(true);
+        expect(action.textContent).toBe('合成する（0/3）');
     });
 });
 

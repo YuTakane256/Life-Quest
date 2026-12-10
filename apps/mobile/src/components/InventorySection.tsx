@@ -54,6 +54,7 @@ export function InventorySection({ embedded = false }: { embedded?: boolean }) {
     const { width, fontScale } = useWindowDimensions();
     const compactItems = width < 360 || fontScale >= 1.5;
     const styles = useMemo(() => createStyles(palette, compactItems), [palette, compactItems]);
+    const inventoryListRef = useRef<FlatList<Equipment>>(null);
     const [selection, setSelection] = useState<readonly Equipment[]>([]);
     const [selectionNotice, setSelectionNotice] = useState('');
     const [lastReveal, setLastReveal] = useState<Equipment | null>(null);
@@ -182,6 +183,8 @@ export function InventorySection({ embedded = false }: { embedded?: boolean }) {
         const confirm = createInventoryConfirmation(selectedItems, () => useMobileGameStore.getState().equipment,
             () => isCurrent() && pendingConfirmation.current === token, () => {
                 setSelection([]);
+                // Keep the result and retry notice near the list header within reach.
+                inventoryListRef.current?.scrollToOffset({ offset: 0, animated: true });
                 runSynthesis(() => synthesize(ingredientIds));
             });
         Alert.alert(
@@ -197,6 +200,7 @@ export function InventorySection({ embedded = false }: { embedded?: boolean }) {
         );
     };
 
+    const pageTitle = <Text accessibilityRole="header" style={styles.pageTitle}>インベントリ</Text>;
     const pageHeader = (
         <View style={styles.pageHeader}>
             <Pressable accessibilityRole="button" accessibilityLabel="キャラクター画面に戻る"
@@ -205,7 +209,7 @@ export function InventorySection({ embedded = false }: { embedded?: boolean }) {
                         leaving.current = true; invalidateView(); router.dismissTo('/character');
                     }
                 }} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>‹ 戻る</Text></Pressable>
-            <Text accessibilityRole="header" style={styles.pageTitle}>インベントリ</Text>
+            {(!compactItems || !hasHydrated) && pageTitle}
         </View>
     );
     if (!hasHydrated) {
@@ -222,6 +226,7 @@ export function InventorySection({ embedded = false }: { embedded?: boolean }) {
 
     const listHeader = (
         <View style={styles.headerContent}>
+            {!embedded && compactItems && pageTitle}
             {!embedded && <CharacterLevelUpNotice />}
             {lastReveal && (
                 <View style={styles.banner} accessibilityRole="alert">
@@ -292,11 +297,13 @@ export function InventorySection({ embedded = false }: { embedded?: boolean }) {
     );
 
     const empty = <Text style={styles.emptyText}>{unequipped.length ? '条件に合う装備がありません。表示条件をリセットしてください。' : '未装備の装備がありません。タスクを達成して宝箱を集めましょう。'}</Text>;
-    const footer = mode === 'synthesize' ? <Pressable accessibilityRole="button"
-        accessibilityState={{ disabled: !canSynthesize || isSynthesizing || Boolean(recovery) }}
+    const synthesisDisabled = !canSynthesize || isSynthesizing || Boolean(recovery);
+    const synthesisAction = mode === 'synthesize' ? <Pressable accessibilityRole="button"
+        accessibilityState={{ disabled: synthesisDisabled, busy: isSynthesizing }}
         accessibilityLabel={`選択した${SYNTHESIS_CONFIG.REQUIRED_COUNT}個の装備を合成する`}
-        disabled={!canSynthesize || isSynthesizing || Boolean(recovery)} onPress={handleSynthesize}
-        style={[styles.primaryButton, styles.synthesizeButton, (!canSynthesize || isSynthesizing || Boolean(recovery)) && styles.muted]}>
+        accessibilityValue={{ text: `素材を${SYNTHESIS_CONFIG.REQUIRED_COUNT}個中${selectedItems.length}個選択済み` }}
+        disabled={synthesisDisabled} onPress={handleSynthesize}
+        style={[styles.primaryButton, embedded && styles.synthesizeButton, synthesisDisabled && styles.muted]}>
         <Text style={styles.activeText}>{isSynthesizing ? '合成中…' : `合成する（${selectedItems.length}/${SYNTHESIS_CONFIG.REQUIRED_COUNT}）`}</Text>
     </Pressable> : null;
     const row = (item: Equipment) => <InventoryRow key={item.id}
@@ -318,19 +325,25 @@ export function InventorySection({ embedded = false }: { embedded?: boolean }) {
                     <Text style={styles.viewAllText}>インベントリを見る（{equipment.length}） ›</Text>
                     <Text style={styles.itemMeta}>{hiddenCount > 0 ? `残り${hiddenCount}件 · 装備・売却・合成` : '持ち物の装備・売却・合成'}</Text>
                 </Pressable>
-                {footer}
+                {synthesisAction}
             </> : <>
-            {pageHeader}
-            <FlatList
-                data={inventory}
-                keyExtractor={(item) => item.id}
-                ListHeaderComponent={listHeader}
-                ListEmptyComponent={empty}
-                ListFooterComponent={footer ?? undefined}
-                renderItem={({ item }) => row(item)}
-                contentContainerStyle={styles.listContent}
-                keyboardShouldPersistTaps="handled"
-            />
+                {pageHeader}
+                <FlatList
+                    ref={inventoryListRef}
+                    style={styles.inventoryList}
+                    data={inventory}
+                    keyExtractor={(item) => item.id}
+                    ListHeaderComponent={listHeader}
+                    ListEmptyComponent={empty}
+                    renderItem={({ item }) => row(item)}
+                    contentContainerStyle={styles.listContent}
+                    keyboardShouldPersistTaps="handled"
+                />
+                {synthesisAction && (
+                    <View style={styles.synthesisBar}>
+                        {synthesisAction}
+                    </View>
+                )}
             </>}
             {picker && pickerRef.current === picker.token && picker.isCurrent() && (
                 <Dialog title={`${FILTERS[picker.kind].label}を選択`} onClose={dismissPicker}
@@ -458,6 +471,7 @@ function createStyles(palette: ThemePalette, compactItems: boolean) {
     pageTitle: { ...PAGE_HEADING, color: palette.text.primary, flexShrink: 1 },
     loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     loadingText: { color: palette.text.muted, fontSize: 14, fontWeight: '600' },
+    inventoryList: { flex: 1 },
     // タブレット幅でも読みやすいよう本文幅を制限して中央寄せする
     listContent: { width: '100%', maxWidth: LAYOUT_TOKENS.page.maxWidth, alignSelf: 'center', paddingHorizontal: LAYOUT_TOKENS.page.detailHorizontal, paddingTop: LAYOUT_TOKENS.page.top, paddingBottom: 32, gap: 8 },
     headerContent: { gap: 14, marginBottom: 6 },
@@ -507,6 +521,16 @@ function createStyles(palette: ThemePalette, compactItems: boolean) {
     primaryButton: { minWidth: 44, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.accent.primary },
     activeText: { color: 'white', fontSize: 12, fontWeight: '700' },
     synthesizeButton: { marginTop: 8 },
+    synthesisBar: {
+        width: '100%',
+        maxWidth: LAYOUT_TOKENS.page.maxWidth,
+        alignSelf: 'center',
+        paddingHorizontal: LAYOUT_TOKENS.page.detailHorizontal,
+        paddingVertical: 8,
+        borderTopWidth: 1,
+        borderTopColor: palette.border.default,
+        backgroundColor: palette.bg.primary,
+    },
     saleXp: { alignSelf: compactItems ? 'flex-start' : undefined, color: '#000', backgroundColor: palette.accent.gold, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, fontSize: 12, fontWeight: '700' },
     checkbox: { width: 20, height: 20, borderWidth: 2, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
     itemName: { color: palette.text.primary, fontSize: 14, fontWeight: '700' },
