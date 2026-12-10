@@ -42,11 +42,11 @@ vi.mock('expo-router', () => ({ useFocusEffect: (setup: () => void | (() => void
     }, [setup]);
 } }));
 vi.mock('react-native', () => {
-    type Props = { children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string; onPress?: () => void; disabled?: boolean; style?: { flexDirection?: string }; numberOfLines?: number };
+    type Props = { children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string; onPress?: () => void; disabled?: boolean; style?: { flexDirection?: string } | { flexDirection?: string }[]; numberOfLines?: number };
     type ColorStyle = { color?: string };
     type TextProps = Omit<Props, 'style'> & { style?: ColorStyle | (ColorStyle | false)[] };
     const box = ({ children, accessibilityLabel, accessibilityRole, style }: Props) => createElement('div', {
-        role: accessibilityRole, 'aria-label': accessibilityLabel, 'data-direction': style?.flexDirection,
+        role: accessibilityRole, 'aria-label': accessibilityLabel, 'data-direction': Array.isArray(style) ? Object.assign({}, ...style).flexDirection : style?.flexDirection,
     }, children);
     return { View: box, ScrollView: box, KeyboardAvoidingView: box, useWindowDimensions: () => mocks.dimensions,
         Modal: ({ children }: Props) => createElement('div', { role: 'dialog' }, children),
@@ -175,6 +175,41 @@ for (const mobile of [false, true]) describe(`profile edit mobile=${mobile}`, ()
         });
     }
     describe('equipped controls', () => {
+        if (mobile) {
+            it.each([
+                [402, 1, 'row', 'column'],
+                [320, 1, 'column', 'row'],
+                [402, 3.2, 'column', 'row'],
+            ] as const)('keeps equipped details and controls readable at %s pt and font scale %s', (width, fontScale, layout, detailLayout) => {
+                mocks.dimensions = { width, height: 874, fontScale };
+                const [first, second] = loadoutItems();
+                const name = '森の奥の遺跡で手に入れた冒険者の長い名前の剣';
+                setLoadout([{ ...first, equipped: false }, { ...second, name, equipped: true }]);
+                mount();
+
+                const remove = control(`武器の${name}を外す`);
+                const slot = remove.parentElement!;
+                const details = slot.firstElementChild!;
+                const empty = host.querySelector('[aria-label="防具、なし"]');
+                const auto = control('最強装備を自動装着');
+                expect(slot.parentElement?.getAttribute('data-direction')).toBe(layout);
+                expect(auto.parentElement?.getAttribute('data-direction')).toBe(layout);
+                expect(details.getAttribute('data-direction')).toBe(detailLayout);
+                expect(details.getAttribute('aria-label')).toBe(`武器、${name}`);
+                expect(details.textContent).toBe(`武器${name}`);
+                expect(details.querySelector('span:last-child')?.getAttribute('data-color')).toBe(LIGHT_THEME.text.primary);
+                expect(remove.firstElementChild?.getAttribute('data-color')).toBe(LIGHT_THEME.text.primary);
+                expect(empty?.textContent).toBe('防具なし');
+                act(() => remove.click());
+                expect(host.querySelector('[aria-label="武器、なし"]')).not.toBeNull();
+                act(() => control('最強装備を自動装着').click());
+                expect(control(`武器の${name}を外す`)).toBeTruthy();
+                expect(mocks.enqueue.mock.calls).toEqual([
+                    ['set_equipped_items', { p_item_ids: [] }],
+                    ['set_equipped_items', { p_item_ids: [second.id] }],
+                ]);
+            });
+        }
         it('auto-equip and unequip each update only loadout and send once', () => {
             setLoadout(); mount(); const before = { ...store().character };
             const auto = control('最強装備を自動装着'); act(() => { auto.click(); auto.click(); });

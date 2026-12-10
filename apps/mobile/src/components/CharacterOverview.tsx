@@ -269,7 +269,7 @@ export function CharacterOverview({
                                         style={({ pressed }) => [
                                             s.chest,
                                             openingAChest && !opening && s.inactiveChest,
-                                            pressed && s.chestPressed,
+                                            pressed && s.pressed,
                                         ]}
                                     >
                                         <Image
@@ -289,7 +289,7 @@ export function CharacterOverview({
                                                 accessibilityRole="button"
                                                 accessibilityLabel="宝箱開封を再送する"
                                                 onPress={() => { void runChestAction(onRetryChest); }}
-                                                style={({ pressed }) => [s.retryButton, pressed && s.chestPressed]}
+                                                style={({ pressed }) => [s.retryButton, pressed && s.pressed]}
                                             >
                                                 <Text style={s.retry}>再送</Text>
                                             </Pressable>
@@ -313,7 +313,8 @@ export function CharacterOverview({
                         onPress={loadoutAction(() => { useMobileGameStore.getState().autoEquipBest(); })}
                         style={({ pressed }) => [
                             s.autoEquip,
-                            (pressed || !equipment.length) && { opacity: 0.4 },
+                            pressed && s.pressed,
+                            (!equipment.length || !hasHydrated) && s.loadoutDisabled,
                         ]}
                     >
                         <Sparkles
@@ -337,7 +338,7 @@ export function CharacterOverview({
                                 key={slot}
                                 style={[
                                     s.slot,
-                                    { flexBasis: 104 * Math.max(1, fontScale) },
+                                    { flexBasis: compactProfile ? undefined : 104 * Math.max(1, fontScale) },
                                     {
                                         borderColor: item
                                             ? p.rarity[item.rarity]
@@ -345,51 +346,33 @@ export function CharacterOverview({
                                     },
                                 ]}
                             >
-                                {image ? (
-                                    <Image
-                                        source={image}
-                                        resizeMode="contain"
-                                        style={s.itemImage}
-                                        accessibilityLabel={item!.name}
-                                    />
-                                ) : (
-                                    <View style={s.emptyIcon}>
-                                        <Icon
-                                            size={18}
-                                            color={p.text.muted}
-                                            accessible={false}
-                                        />
+                                <View style={s.slotDetails} accessible accessibilityLabel={`${label}、${item?.name ?? 'なし'}`}>
+                                    {image ? (
+                                        <Image source={image} resizeMode="contain" style={s.itemImage} accessible={false} />
+                                    ) : (
+                                        <View style={s.emptyIcon}>
+                                            <Icon size={18} color={p.text.secondary} accessible={false} />
+                                        </View>
+                                    )}
+                                    <View style={s.slotText}>
+                                        <Text style={s.slotLabel}>{label}</Text>
+                                        {item ? (
+                                            <Text style={s.itemName}>{item.name}</Text>
+                                        ) : (
+                                            <Text style={s.noItem}>なし</Text>
+                                        )}
                                     </View>
-                                )}
-                                <Text style={s.slotLabel}>{label}</Text>
-                                {item ? (
-                                    <>
-                                        <Text
-                                            style={[
-                                                s.itemName,
-                                                {
-                                                    color: p.rarity[
-                                                        item.rarity
-                                                    ],
-                                                },
-                                            ]}
-                                        >
-                                            {item.name}
-                                        </Text>
-                                        <Pressable
-                                            accessibilityRole="button"
-                                            accessibilityLabel={`${label}の${item.name}を外す`}
-                                            disabled={!hasHydrated}
-                                            onPress={loadoutAction(() => useMobileGameStore.getState().unequipItem(item.id))}
-                                            style={s.unequip}
-                                        >
-                                            <Text style={s.unequipText}>
-                                                外す
-                                            </Text>
-                                        </Pressable>
-                                    </>
-                                ) : (
-                                    <Text style={s.noItem}>なし</Text>
+                                </View>
+                                {item && (
+                                    <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`${label}の${item.name}を外す`}
+                                        disabled={!hasHydrated}
+                                        onPress={loadoutAction(() => useMobileGameStore.getState().unequipItem(item.id))}
+                                        style={s.unequip}
+                                    >
+                                        <Text style={s.unequipText}>外す</Text>
+                                    </Pressable>
                                 )}
                             </View>
                         );
