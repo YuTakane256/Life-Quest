@@ -213,7 +213,7 @@ describe.skipIf(!enabled)('同期復帰：実送信アダプタとローカルDB
         expect(error).toBeNull(); return data!;
     }
 
-    it('Realtimeだけの切断中に別クライアントで確定したタスクを再購読時の差分で受信する', async () => {
+    it('Realtimeの初回準備前と切断中に別クライアントで確定した編集を差分で受信する', async () => {
         const receiver = await device();
         const writer = await device();
         await start();
@@ -232,6 +232,7 @@ describe.skipIf(!enabled)('同期復帰：実送信アダプタとローカルDB
         const cursor = Number(receiver.disk.getItem(cursorKey));
         expect(cursor).toBeGreaterThan(0);
         expect(receiver.tasks()).toContainEqual(expect.objectContaining({ id: taskId, name: '切断前' }));
+        const beforeReadyVersion = await write('購読準備前');
 
         const proxy = await createRealtimeProxy();
         const realtime = new RealtimeClient(proxy.url, { params: { apikey: anon }, reconnectAfterMs: () => 250 });
@@ -249,7 +250,7 @@ describe.skipIf(!enabled)('同期復帰：実送信アダプタとローカルDB
             });
             recoveryPulls.push(pull);
             void pull.catch(() => undefined); // Collected and asserted below.
-        });
+        }, () => receiver.afterVersions.length > 0);
 
         try {
             await realtime.setAuth(user.session.access_token);
@@ -266,32 +267,38 @@ describe.skipIf(!enabled)('同期復帰：実送信アダプタとローカルDB
                     if (status === 'CHANNEL_ERROR') interrupted = true;
                 });
             await expect.poll(() => readyCount, { timeout: 15000 }).toBeGreaterThan(0);
-            expect(recoveryPulls).toHaveLength(0);
+            await expect.poll(() => recoveryPulls.length, { timeout: 15000 }).toBe(1);
+            await recoveryPulls[0];
+            expect(receiver.tasks()).toContainEqual(expect.objectContaining({ id: taskId, name: '購読準備前' }));
+            expect(receiver.afterVersions).toEqual([0, cursor]);
+            expect(Number(receiver.disk.getItem(cursorKey))).toBe(beforeReadyVersion);
+            expect(recoveryReadyCounts).toEqual([1]);
 
             proxy.drop();
             await expect.poll(() => interrupted, { timeout: 10000 }).toBe(true);
             const previousReadyCount = readyCount;
             const missedVersion = await write('切断中');
-            expect(receiver.tasks()).toContainEqual(expect.objectContaining({ id: taskId, name: '切断前' }));
-            expect(receiver.afterVersions).toEqual([0]);
-            expect(receivedVersions).toEqual([]);
+            expect(receiver.tasks()).toContainEqual(expect.objectContaining({ id: taskId, name: '購読準備前' }));
+            expect(receiver.afterVersions).toEqual([0, cursor]);
+            expect(receivedVersions).not.toContain(missedVersion);
 
             proxy.resume();
-            await expect.poll(() => recoveryPulls.length, { timeout: 15000 }).toBe(1);
-            await recoveryPulls[0];
+            await expect.poll(() => recoveryPulls.length, { timeout: 15000 }).toBe(2);
+            await recoveryPulls[1];
             expect(receiver.tasks()).toContainEqual(expect.objectContaining({ id: taskId, name: '切断中' }));
-            expect(receiver.afterVersions).toEqual([0, cursor]);
+            expect(receiver.afterVersions).toEqual([0, cursor, beforeReadyVersion]);
             expect(Number(receiver.disk.getItem(cursorKey))).toBe(missedVersion);
-            expect(recoveryReadyCounts).toEqual([previousReadyCount + 1]);
-            expect(receivedVersions).toEqual([]);
+            expect(recoveryReadyCounts).toEqual([1, previousReadyCount + 1]);
+            // WAL processing may deliver an old version after rejoin, but row notifications
+            // only record versions in this fixture and cannot trigger either recovery pull.
 
             const nextVersion = await write('復旧後');
             await expect.poll(() => receivedVersions, { timeout: 10000 }).toContain(nextVersion);
-            expect(recoveryPulls).toHaveLength(1);
+            expect(recoveryPulls).toHaveLength(2);
         } finally {
             await Promise.all([realtime.disconnect(), proxy.close(), Promise.allSettled(recoveryPulls)]);
         }
-    }, 50000);
+    }, 65000);
 
     it('Web→Mobile作成とMobile→Web編集が全タスク項目/サブタスクを維持して収束する', async () => {
         const web = await device(); const mobile = await device(); await start();
