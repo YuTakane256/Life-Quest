@@ -10,6 +10,7 @@ const f = vi.hoisted(() => ({
     visibleTasks: [] as string[],
     seeded: [] as CloudCache[],
     realtime: new Map<string, () => void>(),
+    realtimeStatus: new Map<string, (status: string) => void>(),
     net: null as null | ((state: { isConnected: boolean; isInternetReachable: boolean }) => void),
     app: null as null | ((state: string) => void),
     refreshNetwork: vi.fn<() => Promise<void>>(),
@@ -23,7 +24,13 @@ const storage = {
     removeItem: async (key: string) => { f.data.delete(key); },
 };
 function client(platform: string) {
-    const channel = { on: (_kind: string, _filter: unknown, cb: () => void) => { f.realtime.set(platform, cb); return channel; }, subscribe: () => channel };
+    const channel = {
+        on: (_kind: string, _filter: unknown, cb: () => void) => { f.realtime.set(platform, cb); return channel; },
+        subscribe: (onStatus?: (status: string) => void) => {
+            if (onStatus) f.realtimeStatus.set(platform, onStatus);
+            return channel;
+        },
+    };
     return {
         auth: { getSession: async () => ({ data: { session: { user: { id: 'owner-a' }, access_token: 'owner-a-token' } }, error: null }) },
         rpc: (_name: string, params: Record<string, unknown>) => {
@@ -77,7 +84,7 @@ function deferred<T>() {
     return { promise, resolve, reject };
 }
 beforeEach(() => {
-    vi.useFakeTimers(); resetAuthLifecycleHooks(); f.data.clear(); f.realtime.clear(); f.visibleTasks = []; f.seeded = [];
+    vi.useFakeTimers(); resetAuthLifecycleHooks(); f.data.clear(); f.realtime.clear(); f.realtimeStatus.clear(); f.visibleTasks = []; f.seeded = [];
     f.load.mockReset().mockResolvedValue(createEmptyCloudCache());
     f.refreshNetwork.mockReset().mockResolvedValue(undefined);
     f.drain.mockReset().mockResolvedValue({ retryablePending: false });
@@ -245,6 +252,72 @@ describe.each([{ platform: 'web', start: startWebCloudSync }, { platform: 'mobil
         expect(f.rpc).toHaveBeenCalled();
         expect(f.visibleTasks).toEqual(['new-task']);
     });
+    it('uses a recovered Realtime subscription to fetch missed changes after pending writes', async () => {
+        begin();
+        await settle();
+        f.rpc.mockClear();
+        f.drain.mockClear();
+        const status = f.realtimeStatus.get(platform);
+        expect(status).toBeTypeOf('function');
+
+        status?.('SUBSCRIBED');
+        status?.('SUBSCRIBED');
+        status?.('CHANNEL_ERROR');
+        status?.('TIMED_OUT');
+        await settle();
+        expect(f.drain).not.toHaveBeenCalled();
+        expect(f.rpc).not.toHaveBeenCalled();
+
+        const sent = deferred<{ retryablePending: boolean }>();
+        f.drain.mockReturnValueOnce(sent.promise);
+        f.rpc.mockResolvedValueOnce({ data: {
+            next_cursor: 9, has_more: false,
+            tasks: [{ id: 'missed-task', name: 'Missed task', version: 9, created_at: '2026-12-11T00:00:00Z' }],
+        }, error: null });
+        status?.('SUBSCRIBED');
+        status?.('SUBSCRIBED');
+        await settle();
+        expect(f.drain).toHaveBeenCalledOnce();
+        expect(f.rpc).not.toHaveBeenCalled();
+
+        sent.resolve({ retryablePending: false });
+        await settle();
+        expect(f.rpc).toHaveBeenCalledExactlyOnceWith(platform, { p_after_version: 8, p_max_versions: 200 });
+        expect(f.data.get(cloudCursorKey('owner-a'))).toBe('9');
+        expect(f.visibleTasks).toEqual(['new-task', 'missed-task']);
+    });
+
+    it('uses the first successful Realtime join after a failed connection', async () => {
+        begin();
+        await settle();
+        f.rpc.mockClear();
+        const status = f.realtimeStatus.get(platform);
+        status?.('TIMED_OUT');
+        status?.('SUBSCRIBED');
+        await settle();
+
+        expect(f.rpc).toHaveBeenCalledExactlyOnceWith(platform, { p_after_version: 8, p_max_versions: 200 });
+    });
+
+    it.each(['stop', 'account change'])('ignores a late Realtime reconnect after %s', async (reason) => {
+        await notifyLogin('owner-a');
+        const h = begin();
+        await settle();
+        f.drain.mockClear();
+        f.rpc.mockClear();
+        const status = f.realtimeStatus.get(platform);
+        expect(status).toBeTypeOf('function');
+        status?.('SUBSCRIBED');
+        status?.('CHANNEL_ERROR');
+        if (reason === 'stop') h.stop();
+        else await notifyLogin('owner-b');
+        status?.('SUBSCRIBED');
+        await settle();
+
+        expect(f.drain).not.toHaveBeenCalled();
+        expect(f.rpc).not.toHaveBeenCalled();
+    });
+
     it('honors reconnect after a stale in-flight pull fails, without a new trigger', async () => {
         const stale = deferred<never>();
         f.rpc.mockReturnValueOnce(stale.promise);

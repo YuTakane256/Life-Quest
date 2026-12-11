@@ -210,6 +210,19 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
     };
 }
 
+/** Reconcile missed changes once the SDK joins again after a subscription interruption. */
+export function createRealtimeReconnectHandler(recover: () => void): (status: string) => void {
+    let interrupted = false;
+    return (status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            interrupted = true;
+        } else if (status === 'SUBSCRIBED' && interrupted) {
+            interrupted = false;
+            recover();
+        }
+    };
+}
+
 export interface InsurancePullScheduler {
     /** 定期タイマーを開始する（既に開始済みなら何もしない） */
     start: () => void;
