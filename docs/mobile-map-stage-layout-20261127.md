@@ -16,3 +16,15 @@
 | ![エリア名とステージの説明が細かく折れているマップ](images/mobile-map-stage-layout/ios-light-before.png) | ![エリアが2列になり、再挑戦が説明の下にあるマップ](images/mobile-map-stage-layout/ios-light-after.png) | ![同じ構成のダークテーマ](images/mobile-map-stage-layout/ios-dark-after.png) |
 
 物理端末やAndroidでの表示と、全画面での文字拡大は引き続き確認する。
+
+## ステージを開始できなかったとき（2026-12-11）
+
+戦闘開始の状況をスクロール領域の下に表示する。開始中・失敗時ともにステージ番号を表示し、失敗時はその場で再試行できる。別エリアを見ていても、再試行は元のステージと開始キーに紐づく。
+
+iPhone 18 Pro・iOS 27.0の専用シミュレーターを最大文字サイズにした。匿名の比較用データでステージ10を押し、最初の開始だけ失敗させた。変更前の案内は一覧を戻ると読めた。変更後はステージ10付近で失敗と再試行を確認でき、再試行後に同じステージのローカル戦闘へ進んだ。
+
+| 変更前・ライト | 変更後・ライト | 変更後・ダーク |
+| --- | --- | --- |
+| ![ステージ10を押した場所に失敗案内がない](images/mobile-battle-start-feedback/before-light.png) | ![画面下にステージ10の失敗と再試行が表示される](images/mobile-battle-start-feedback/after-light.png) | ![ダークテーマでも表示されるステージ10の再試行](images/mobile-battle-start-feedback/after-dark.png) |
+
+認証済み状態では、送信のスタブを使う回帰テストで、失敗後に別エリアを開いてから再試行しても同じステージとキーで送られることを確認した。
