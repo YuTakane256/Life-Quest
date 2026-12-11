@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
     cloudCursorKey,
+    CloudPullAuthError,
+    CloudPullRequestError,
     cloudOutboxKey,
     createCloudPullRunner,
     createInsurancePullScheduler,
@@ -119,6 +121,96 @@ describe('createCloudPullRunner', () => {
         await runner.flush();
 
         expect(fetchBatch).toHaveBeenCalledTimes(2); // 1周目 + dirtyでもう1周
+    });
+
+    it('retains the queued pull when an older receive fails after applying a page', async () => {
+        const { deps, applied, cursorWrites } = makeDeps([
+            { next_cursor: 3, has_more: true },
+            { next_cursor: 5, has_more: false },
+        ]);
+        let failOld!: (error: Error) => void;
+        const oldPage = new Promise<never>((_, reject) => { failOld = reject; });
+        let enteredOldPage!: () => void;
+        const oldPageStarted = new Promise<void>((resolve) => { enteredOldPage = resolve; });
+        deps.fetchBatch
+            .mockResolvedValueOnce({ next_cursor: 3, has_more: true })
+            .mockImplementationOnce(async () => { enteredOldPage(); return oldPage; })
+            .mockResolvedValueOnce({ next_cursor: 5, has_more: false });
+        const runner = createCloudPullRunner(deps);
+
+        const first = runner.flush();
+        await oldPageStarted;
+        const queued = runner.flush();
+        failOld(new CloudPullRequestError());
+        await Promise.all([first, queued]);
+
+        expect(deps.fetchBatch.mock.calls).toEqual([[0, 200], [3, 200], [3, 200]]);
+        expect(applied.map((batch) => batch.next_cursor)).toEqual([3, 5]);
+        expect(cursorWrites).toEqual([3, 5]);
+    });
+
+    it('does not resend a queued pull when authentication is required', async () => {
+        const { deps, cursorWrites } = makeDeps([]);
+        const required = new CloudPullAuthError('request');
+        deps.fetchBatch.mockRejectedValueOnce(required);
+        const runner = createCloudPullRunner(deps);
+
+        const first = runner.flush();
+        const queued = runner.flush();
+        await expect(Promise.all([first, queued])).rejects.toBe(required);
+        expect(deps.fetchBatch).toHaveBeenCalledOnce();
+        expect(cursorWrites).toEqual([]);
+    });
+
+    it('surfaces cursor persistence failure without retrying queued network work', async () => {
+        const { deps } = makeDeps([{ next_cursor: 3, has_more: false }]);
+        const storageError = new Error('cursor storage unavailable');
+        const writeCursor = vi.fn(async () => { throw storageError; });
+        const runner = createCloudPullRunner({ ...deps, writeCursor });
+
+        const first = runner.flush();
+        const queued = runner.flush();
+        await expect(Promise.all([first, queued])).rejects.toBe(storageError);
+        expect(deps.fetchBatch).toHaveBeenCalledOnce();
+        expect(writeCursor).toHaveBeenCalledExactlyOnceWith(3);
+    });
+
+    it('tries a queued receive at most once on consecutive failures', async () => {
+        const { deps, cursorWrites } = makeDeps([]);
+        const runner = createCloudPullRunner(deps);
+        const outage = new CloudPullRequestError();
+        deps.fetchBatch
+            .mockRejectedValueOnce(new CloudPullRequestError())
+            .mockImplementationOnce(async () => {
+                runner.requestPull();
+                throw outage;
+            });
+
+        const first = runner.flush();
+        const queued = runner.flush();
+        await expect(Promise.all([first, queued])).rejects.toBe(outage);
+        expect(deps.fetchBatch).toHaveBeenCalledTimes(2);
+        expect(cursorWrites).toEqual([]);
+    });
+
+    it('can honor a later reconnect after an intervening successful pull', async () => {
+        const { deps, cursorWrites } = makeDeps([]);
+        const runner = createCloudPullRunner(deps);
+        deps.fetchBatch
+            .mockRejectedValueOnce(new CloudPullRequestError())
+            .mockImplementationOnce(async () => {
+                runner.requestPull(); // A new request is coalesced while this pull succeeds.
+                return { next_cursor: 3, has_more: false };
+            })
+            .mockImplementationOnce(async () => {
+                runner.requestPull(); // The second reconnect arrives before the stale request fails.
+                throw new CloudPullRequestError();
+            })
+            .mockResolvedValueOnce({ next_cursor: 5, has_more: false });
+
+        await Promise.all([runner.flush(), runner.flush()]);
+        expect(deps.fetchBatch.mock.calls).toEqual([[0, 200], [0, 200], [3, 200], [3, 200]]);
+        expect(cursorWrites).toEqual([3, 5]);
     });
 
     it('namespaceキーはuser_idごとに分離される（ADR-009）', () => {

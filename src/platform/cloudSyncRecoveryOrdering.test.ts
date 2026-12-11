@@ -245,6 +245,32 @@ describe.each([{ platform: 'web', start: startWebCloudSync }, { platform: 'mobil
         expect(f.rpc).toHaveBeenCalled();
         expect(f.visibleTasks).toEqual(['new-task']);
     });
+    it('honors reconnect after a stale in-flight pull fails, without a new trigger', async () => {
+        const stale = deferred<never>();
+        f.rpc.mockReturnValueOnce(stale.promise);
+        begin();
+        await settle();
+        expect(f.rpc).toHaveBeenCalledExactlyOnceWith(platform, { p_after_version: 0, p_max_versions: 200 });
+
+        const sent = deferred<{ retryablePending: boolean }>();
+        f.drain.mockReturnValueOnce(sent.promise);
+        triggerSync('reconnect');
+        await settle();
+        expect(f.drain).toHaveBeenCalledTimes(2);
+        expect(f.rpc).toHaveBeenCalledTimes(1);
+
+        sent.resolve({ retryablePending: false });
+        await settle();
+        expect(f.rpc).toHaveBeenCalledTimes(1);
+        stale.reject(new TypeError('connection lost on the old request'));
+        await settle();
+
+        expect(f.rpc).toHaveBeenCalledTimes(2);
+        expect(f.rpc).toHaveBeenLastCalledWith(platform, { p_after_version: 0, p_max_versions: 200 });
+        expect(f.data.get(cloudCursorKey('owner-a'))).toBe('8');
+        expect(f.visibleTasks).toEqual(['new-task']);
+    });
+
     it('realtime waits for both cache initialization and pending-write completion', async () => {
         const loaded = deferred<CloudCache>(); const sent = deferred<{ retryablePending: boolean }>();
         f.load.mockReturnValueOnce(loaded.promise); f.drain.mockReturnValue(sent.promise);

@@ -49,6 +49,14 @@ export class CloudPullAuthError extends Error {
     }
 }
 
+/** Sanitized failure from the receive request itself, eligible for a queued retry. */
+export class CloudPullRequestError extends Error {
+    constructor() {
+        super('cloud pull request failed');
+        this.name = 'CloudPullRequestError';
+    }
+}
+
 export interface CloudPullSession {
     userId: string;
     accessToken: string;
@@ -102,9 +110,10 @@ export function createAccountBoundCloudPullFetcher(deps: AccountBoundCloudPullDe
                         accessToken = current.accessToken;
                         continue;
                     }
+                    // eslint-disable-next-line preserve-caught-error -- Keep authentication diagnostics out of the public error.
+                    throw new Error('cloud pull request failed');
                 }
-                // eslint-disable-next-line preserve-caught-error -- Raw SDK/storage diagnostics must not survive as error.cause.
-                throw new Error('cloud pull request failed');
+                throw new CloudPullRequestError();
             }
             assertActive();
             // A same-owner token refresh is valid; a different owner must never seed this cache.
@@ -176,9 +185,17 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
         }
         running = (async () => {
             try {
+                let retriedAfterFailure = false;
                 do {
                     dirty = false;
-                    await pullLoop();
+                    try {
+                        await pullLoop();
+                        retriedAfterFailure = false;
+                    } catch (error) {
+                        // A newer trigger can arrive before the stale request fails.
+                        if (!dirty || !isActive() || retriedAfterFailure || !(error instanceof CloudPullRequestError)) throw error;
+                        retriedAfterFailure = true;
+                    }
                 } while (dirty && isActive());
             } finally {
                 running = null;
