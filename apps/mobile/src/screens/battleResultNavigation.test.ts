@@ -8,10 +8,12 @@ import { applyCloudCacheToMobileStores } from '../platform/cloudSeed';
 import { createInitialGameStateSnapshot } from '@life-quest/core/gameState';
 import { createBattleEngineState, type BattleActors } from '@life-quest/core/battle';
 import RootLayout from '../../app/_layout';
+import { RootModal } from '../components/RootModal';
+import { hasVisibleRootModal } from '../platform/rootModalPresence';
 import MapScreen from './MapScreen';
 import { useMobileGameStore } from '../stores/useMobileGameStore';
 
-const mocks = vi.hoisted(() => ({ route: 'map', retainMap: false, width: 402, fontScale: 1, platform: 'ios', appState: 'active', announce: vi.fn(), alert: vi.fn(), auth: vi.fn(), start: vi.fn(), resolve: vi.fn() }));
+const mocks = vi.hoisted(() => ({ route: 'map', retainMap: false, width: 402, fontScale: 1, platform: 'ios', appState: 'active', visibleOverlays: 0, announce: vi.fn(), alert: vi.fn(), auth: vi.fn(), start: vi.fn(), resolve: vi.fn() }));
 vi.mock('../platform/auth', () => ({ getBattleAuthState: mocks.auth, getGameAuthState: mocks.auth,
     startAuthSessionListener: () => () => {}, startMobileAuthLinkListener: () => () => {} }));
 vi.mock('../platform/battleCloud', () => ({ startCloudBattleAttempt: mocks.start, resolveCloudBattleAttempt: mocks.resolve }));
@@ -34,8 +36,12 @@ vi.mock('../platform/canonicalSync', async (importOriginal) => ({
 }));
 vi.mock('../stores/rewardSync', () => ({ startRewardSync: () => () => {} }));
 vi.mock('../stores/statsLogSeed', () => ({ startStatsLogSeed: () => () => {} }));
-vi.mock('../components/LoginBonusOverlay', () => ({ LoginBonusOverlay: () => null }));
-vi.mock('../components/ChestOpeningOverlay', () => ({ ChestOpeningOverlay: () => null }));
+vi.mock('../components/LoginBonusOverlay', () => ({
+    LoginBonusOverlay: () => mocks.visibleOverlays >= 1 ? createElement(RootModal) : null,
+}));
+vi.mock('../components/ChestOpeningOverlay', () => ({
+    ChestOpeningOverlay: () => mocks.visibleOverlays >= 2 ? createElement(RootModal) : null,
+}));
 vi.mock('../components/CloudSessionRecoveryGate', () => ({ CloudSessionRecoveryGate: () => null }));
 vi.mock('../components/InventoryOperationsProvider', () => ({ InventoryOperationsProvider: ({ children }: { children: ReactNode }) => children }));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -65,6 +71,7 @@ vi.mock('react-native', () => {
     const box = ({ children, accessibilityLabel, ref, style }: Props) =>
         createElement('div', { 'aria-label': accessibilityLabel, ref, style: typeof style === 'function' ? undefined : flatten(style) }, children);
     return { View: box, ScrollView: box, Text: ({ children, accessibilityLabel }: Props) => createElement('span', { 'aria-label': accessibilityLabel }, children), Image: () => null,
+        Modal: () => null,
         Alert: { alert: mocks.alert },
         Pressable: ({ children, accessibilityLabel, onPress, disabled, style }: Props) => createElement('button', {
             'aria-label': accessibilityLabel, onClick: onPress, disabled,
@@ -107,7 +114,7 @@ async function render(route = 'map') { const first = !mounted; mocks.route = rou
 const retryLabel = 'バトル結果の同期を再送する';
 beforeEach(async () => {
     nativeDisk.clear(); resetAuthLifecycleHooks(); await notifyLogin('a'); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.useFakeTimers(); vi.clearAllMocks(); mocks.retainMap = false; mocks.width = 402; mocks.fontScale = 1;
-    mocks.platform = 'ios'; mocks.appState = 'active';
+    mocks.platform = 'ios'; mocks.appState = 'active'; mocks.visibleOverlays = 0;
     mocks.auth.mockResolvedValue({ kind: 'authenticated', userId: 'a' }); mocks.resolve.mockResolvedValue(response()); mocks.start.mockResolvedValue(null);
     useMobileGameStore.setState({ ...createInitialGameStateSnapshot(), hasHydrated: true, activeBattle: terminal(),
         lastLevelUp: null, battleProgress: { battleUnlocked: true, currentStage: 1, maxClearedStage: 0 } });
@@ -158,6 +165,31 @@ describe('Mobile battle results through real root/map and navigation/native stub
         await render();
         expect(button(retryLabel)).toBeTruthy();
         expect(mocks.announce).not.toHaveBeenCalled();
+    });
+
+    it('consumes a failure behind root modals without announcing it on dismissal', async () => {
+        const pending = deferred<unknown>();
+        mocks.resolve.mockReturnValueOnce(pending.promise);
+        await render();
+        mocks.visibleOverlays = 2;
+        await render();
+        expect(hasVisibleRootModal()).toBe(true);
+
+        mocks.visibleOverlays = 1;
+        await render();
+        expect(hasVisibleRootModal()).toBe(true);
+        await act(async () => pending.reject(new TypeError('response lost behind overlay')));
+        expect(mocks.announce).not.toHaveBeenCalled();
+
+        mocks.visibleOverlays = 0;
+        await render();
+        expect(hasVisibleRootModal()).toBe(false);
+        expect(button(retryLabel)).toBeTruthy();
+        expect(mocks.announce).not.toHaveBeenCalled();
+
+        mocks.resolve.mockRejectedValueOnce(new TypeError('new visible failure'));
+        await click(retryLabel);
+        expect(mocks.announce).toHaveBeenCalledTimes(1);
     });
 
     it('announces how to retry a saved result after its resend fails', async () => {

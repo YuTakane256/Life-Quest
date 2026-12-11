@@ -1,5 +1,6 @@
 import { blocksBattleStart } from '@life-quest/core/battleResultRecovery';
 import { battleResultRecovery } from '../platform/battleResultRecovery';
+import { hasVisibleRootModal } from '../platform/rootModalPresence';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { AccessibilityInfo, Alert, AppState, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -65,7 +66,7 @@ export default function MapScreen() {
     const { isStarting: busy, feedback: startFeedback, startStage, retry: retryStart, clearError: clearStartError } = useBattleStart();
     useAutomaticBattle(activeBattle, hasHydrated && !busy);
 
-    let failureSource: object | string | null = null;
+    let failureSource: object | null = null;
     let failureAnnouncement: string | null = null;
     if (hasHydrated && showRecovery && (recoveryBlocked || recovery.phase === 'failed')) {
         failureSource = recovery;
@@ -249,7 +250,7 @@ export default function MapScreen() {
     );
 }
 
-function useBattleFailureAnnouncement(source: object | string | null, message: string | null) {
+function useBattleFailureAnnouncement(source: object | null, message: string | null) {
     const focused = useRef(false);
     const previous = useRef({ source, message });
     useFocusEffect(useCallback(() => {
@@ -261,7 +262,8 @@ function useBattleFailureAnnouncement(source: object | string | null, message: s
         const changed = previous.current.source !== source || previous.current.message !== message;
         // Consume the change even off-screen so returning to the map does not replay an old failure.
         previous.current = { source, message };
-        if (changed && message && focused.current && Platform.OS === 'ios' && AppState.currentState === 'active') {
+        if (changed && message && focused.current && Platform.OS === 'ios'
+            && AppState.currentState === 'active' && !hasVisibleRootModal()) {
             AccessibilityInfo.announceForAccessibility(message);
         }
     }, [source, message]);

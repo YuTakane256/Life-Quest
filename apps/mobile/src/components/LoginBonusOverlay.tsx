@@ -1,7 +1,8 @@
 /**
  * Mobile版ログインボーナス演出。Webと同じ連続ログイン日数・獲得XP・特別報酬を表示する。
  */
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { RootModal } from './RootModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ThemePalette } from '@life-quest/core/designTokens';
 import { useMobileLoginBonusStore } from '../stores/useMobileLoginBonusStore';
@@ -23,7 +24,7 @@ export function LoginBonusOverlay() {
     if (!pendingBonus || !active) return null;
 
     return (
-        <Modal visible transparent animationType="fade" onRequestClose={dismiss}>
+        <RootModal visible transparent animationType="fade" onRequestClose={dismiss}>
             <SafeAreaView style={styles.backdrop}>
                 <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={dismiss} />
                 <View style={styles.card} accessibilityViewIsModal onAccessibilityEscape={dismiss}>
@@ -48,7 +49,7 @@ export function LoginBonusOverlay() {
                     </Pressable>
                 </View>
             </SafeAreaView>
-        </Modal>
+        </RootModal>
     );
 }
 

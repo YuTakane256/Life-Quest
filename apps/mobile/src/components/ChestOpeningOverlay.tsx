@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { RootModal } from './RootModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { type ThemePalette } from '@life-quest/core/designTokens';
@@ -70,7 +71,7 @@ export function ChestOpeningOverlay() {
         router.push('/(tabs)/map');
     };
     return (
-        <Modal visible transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={dismiss}>
+        <RootModal visible transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={dismiss}>
             <SafeAreaView style={s.backdrop}>
                 <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
                     accessible={phase === 'idle'} importantForAccessibility={phase === 'idle' ? 'yes' : 'no'}
@@ -123,7 +124,7 @@ export function ChestOpeningOverlay() {
                     )}
                 </Animated.View>
             </SafeAreaView>
-        </Modal>
+        </RootModal>
     );
 }
 
