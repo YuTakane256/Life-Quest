@@ -260,8 +260,64 @@ describe.each([{ platform: 'web', start: startWebCloudSync }, { platform: 'mobil
         expect(f.rpc).toHaveBeenCalled();
         expect(f.visibleTasks).toEqual(['new-task']);
     });
+    it.each(['pending', 'completed'])('closes the initial Realtime gap after a %s startup pull', async (phase) => {
+        const startup = deferred<{
+            data: { next_cursor: number; has_more: boolean };
+            error: null;
+        }>();
+        f.rpc.mockReturnValueOnce(startup.promise);
+        f.rpc.mockResolvedValueOnce({ data: { next_cursor: 9, has_more: false,
+            tasks: [{ id: 'startup-gap-task', name: 'Startup gap', version: 9, created_at: '2026-12-12T00:00:00Z' }],
+        }, error: null });
+        begin();
+        await settle();
+        expect(f.rpc).toHaveBeenCalledExactlyOnceWith(platform, { p_after_version: 0, p_max_versions: 200 });
+        const finishStartup = () => startup.resolve({ data: { next_cursor: 8, has_more: false }, error: null });
+        if (phase === 'completed') {
+            finishStartup();
+            await settle();
+        }
+        const status = f.realtimeStatus.get(platform)!;
+        const system = f.realtimeSystem.get(platform)!;
+        status('SUBSCRIBED');
+        await settle();
+        expect(f.drain).toHaveBeenCalledOnce();
+        expect(f.rpc).toHaveBeenCalledTimes(1);
+
+        system(postgresReady);
+        system(postgresReady);
+        await settle();
+        if (phase === 'pending') {
+            expect(f.rpc).toHaveBeenCalledTimes(1);
+            finishStartup();
+            await settle();
+        }
+        expect(f.rpc).toHaveBeenCalledTimes(2);
+        expect(f.rpc).toHaveBeenLastCalledWith(platform, { p_after_version: 8, p_max_versions: 200 });
+        expect(f.data.get(cloudCursorKey('owner-a'))).toBe('9');
+        expect(f.visibleTasks).toEqual(['startup-gap-task']);
+    });
+
+    it('does not double a startup pull still waiting for pending writes when Realtime becomes ready', async () => {
+        const sent = deferred<{ retryablePending: boolean }>();
+        f.drain.mockReturnValueOnce(sent.promise);
+        begin();
+        await settle();
+        f.realtimeStatus.get(platform)!('SUBSCRIBED');
+        f.realtimeSystem.get(platform)!(postgresReady);
+        await settle();
+        expect(f.rpc).not.toHaveBeenCalled();
+        expect(f.drain).toHaveBeenCalledOnce();
+
+        sent.resolve({ retryablePending: false });
+        await settle();
+        expect(f.rpc).toHaveBeenCalledExactlyOnceWith(platform, { p_after_version: 0, p_max_versions: 200 });
+    });
+
     it('uses a recovered Realtime subscription to fetch missed changes after pending writes', async () => {
         begin();
+        f.realtimeStatus.get(platform)!('SUBSCRIBED');
+        f.realtimeSystem.get(platform)!(postgresReady);
         await settle();
         f.rpc.mockClear();
         f.drain.mockClear();
@@ -320,6 +376,8 @@ describe.each([{ platform: 'web', start: startWebCloudSync }, { platform: 'mobil
 
     it('recovers after a Postgres Changes error while the channel stays joined', async () => {
         begin();
+        f.realtimeStatus.get(platform)!('SUBSCRIBED');
+        f.realtimeSystem.get(platform)!(postgresReady);
         await settle();
         f.rpc.mockClear();
         const status = f.realtimeStatus.get(platform);

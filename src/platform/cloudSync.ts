@@ -192,6 +192,7 @@ export function startWebCloudSync(userId: string): CloudSyncHandle | null {
     // Rebuild from version 0 once per handle (also repairs missing/stale saved sections),
     // then advance only through batches this handle actually applied.
     let appliedCursor = 0;
+    let hasStartedPull = false;
     const cacheReady = loadCloudCache(storage, userId).then((restored) => {
         if (isCurrent()) cache = restored;
     }).catch(() => { /* A full pull can rebuild the cache when storage becomes available. */ });
@@ -228,6 +229,7 @@ export function startWebCloudSync(userId: string): CloudSyncHandle | null {
                 return { userId: data.session.user.id, accessToken: data.session.access_token };
             },
             call: async (afterVersion, maxVersions, token) => {
+                hasStartedPull = true;
                 const { data, error, status } = await client.rpc('pull_sync_batch', {
                     p_after_version: afterVersion,
                     p_max_versions: maxVersions,
@@ -318,7 +320,7 @@ export function startWebCloudSync(userId: string): CloudSyncHandle | null {
 
     // Realtime: 全書き込み操作が必ずsync_versionsをUPDATEするため、1購読で全変更を検知できる
     const onRealtimeChange = (): void => { void recoverConnection().catch(() => undefined); };
-    const realtimeReconnect = createRealtimeReconnectHandler(onRealtimeChange);
+    const realtimeReconnect = createRealtimeReconnectHandler(onRealtimeChange, () => hasStartedPull);
     const channel = client
         .channel(`cloud-sync-${userId}`)
         .on('system', {}, realtimeReconnect.onSystemStatus)

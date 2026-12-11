@@ -210,9 +210,10 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
     };
 }
 
-/** Reconcile missed changes once Postgres Changes is ready again. */
-export function createRealtimeReconnectHandler(recover: () => void) {
+/** Reconcile missed changes after an interruption or a pull that started before initial readiness. */
+export function createRealtimeReconnectHandler(recover: () => void, hasStartedPull: () => boolean) {
     let interrupted = false;
+    let readyOnce = false;
 
     return {
         onSubscriptionStatus(status: string): void {
@@ -224,11 +225,14 @@ export function createRealtimeReconnectHandler(recover: () => void) {
             if (payload.extension !== 'postgres_changes') return;
             if (payload.status === 'error' || payload.status === 'timeout') {
                 interrupted = true;
-            } else if (payload.status === 'ok' && interrupted) {
-                // SUBSCRIBED can precede the server's Postgres Changes readiness.
-                interrupted = false;
-                recover();
+                return;
             }
+            if (payload.status !== 'ok') return;
+            // A request made before the first readiness signal may have missed a later commit.
+            const needsCatchUp = interrupted || (!readyOnce && hasStartedPull());
+            interrupted = false;
+            readyOnce = true;
+            if (needsCatchUp) recover();
         },
     };
 }

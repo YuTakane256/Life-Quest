@@ -85,6 +85,7 @@ export function startMobileCloudSync(userId: string): CloudSyncHandle | null {
     // 保存カーソルだけでは、このハンドルのキャッシュが全行を持つと保証できない。
     // Webと同様、起動時は0から再構築し、実際に反映した差分だけ進める。
     let appliedCursor = 0;
+    let hasStartedPull = false;
     const cacheReady = loadCloudCache(AsyncStorage, userId).then((restored) => {
         if (isCurrent()) cache = restored;
     }).catch(() => { /* 保存領域が復帰すれば、全件pullからキャッシュを再構築できる。 */ });
@@ -124,6 +125,7 @@ export function startMobileCloudSync(userId: string): CloudSyncHandle | null {
                 return { userId: data.session.user.id, accessToken: data.session.access_token };
             },
             call: async (afterVersion, maxVersions, token) => {
+                hasStartedPull = true;
                 const { data, error, status } = await client.rpc('pull_sync_batch', {
                     p_after_version: afterVersion,
                     p_max_versions: maxVersions,
@@ -215,7 +217,7 @@ export function startMobileCloudSync(userId: string): CloudSyncHandle | null {
     });
 
     const onRealtimeChange = (): void => { void recoverConnection().catch(() => undefined); };
-    const realtimeReconnect = createRealtimeReconnectHandler(onRealtimeChange);
+    const realtimeReconnect = createRealtimeReconnectHandler(onRealtimeChange, () => hasStartedPull);
     const channel = client
         .channel(`cloud-sync-${userId}`)
         .on('system', {}, realtimeReconnect.onSystemStatus)
