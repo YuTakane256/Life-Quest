@@ -29,8 +29,11 @@ import { battleResultRecovery } from '../platform/battleResultRecovery';
 
 export type CloudBattleResolveState = 'idle' | 'syncing' | 'done' | 'error';
 
+type BattleResolveStatus = Exclude<CloudBattleResolveState, 'error'> | { failedAttemptId: string };
+
 export interface UseCloudBattleResolveResult {
     resolveState: CloudBattleResolveState;
+    failure: { failedAttemptId: string } | null;
     /** resolve成功時のgranted結果。未同期・失敗時はnull */
     granted: boolean | null;
     /** エラー時、同一attemptId・actionsで再送する */
@@ -93,7 +96,7 @@ export function shouldResolveBattle(
 export function useCloudBattleResolve(allowAutoResolve = true): UseCloudBattleResolveResult {
     const activeBattle = useMobileGameStore((state) => state.activeBattle);
     const applyResolvedCloudBattle = useMobileGameStore((state) => state.applyResolvedCloudBattle);
-    const [resolveState, setResolveState] = useState<CloudBattleResolveState>('idle');
+    const [status, setStatus] = useState<BattleResolveStatus>('idle');
     const [granted, setGranted] = useState<boolean | null>(null);
     const resolvedAttemptIdRef = useRef<string | null>(null);
     const appliedAttemptRef = useRef<string | null>(null);
@@ -101,7 +104,7 @@ export function useCloudBattleResolve(allowAutoResolve = true): UseCloudBattleRe
     const bindingRef = useRef<{ attemptId: string; scope: AuthSessionScope } | null>(null);
     const operationScope = useGameOperationScope(() => {
         resolvedAttemptIdRef.current = null; appliedAttemptRef.current = null; pendingRef.current = null;
-        setResolveState('idle'); setGranted(null);
+        setStatus('idle'); setGranted(null);
     });
 
     const isTarget = (attemptId: string): boolean => {
@@ -122,12 +125,12 @@ export function useCloudBattleResolve(allowAutoResolve = true): UseCloudBattleRe
             : { attemptId, actions: actions.map((action) => ({ ...action })), key: createMobileId() };
         pendingRef.current = pending;
         resolvedAttemptIdRef.current = attemptId;
-        setResolveState('syncing');
+        setStatus('syncing');
         setGranted(null);
         try {
             const auth = await getGameAuthState();
             if (!operation.isActive() || !isTarget(attemptId)) return;
-            if (auth.kind !== 'authenticated' || auth.userId !== operation.userId) { setResolveState('error'); return; }
+            if (auth.kind !== 'authenticated' || auth.userId !== operation.userId) { setStatus({ failedAttemptId: attemptId }); return; }
             const saved = await battleResultRecovery.prepare(auth.userId, pending);
             const isActive = () => operation.isActive() && isTarget(attemptId);
             if (!isActive()) return;
@@ -151,10 +154,10 @@ export function useCloudBattleResolve(allowAutoResolve = true): UseCloudBattleRe
             });
             if (!operation.isActive()) return;
             if (outcome.status === 'done') {
-                pendingRef.current = null; setGranted(outcome.granted); setResolveState('done');
-            } else if (isTarget(attemptId)) setResolveState('error');
+                pendingRef.current = null; setGranted(outcome.granted); setStatus('done');
+            } else if (isTarget(attemptId)) setStatus({ failedAttemptId: attemptId });
         } catch {
-            if (operation.isActive() && isTarget(attemptId)) setResolveState('error');
+            if (operation.isActive() && isTarget(attemptId)) setStatus({ failedAttemptId: attemptId });
         } finally { operation.finish(); }
     };
 
@@ -165,7 +168,7 @@ export function useCloudBattleResolve(allowAutoResolve = true): UseCloudBattleRe
             if (terminal && activeBattle?.rewardMode === 'cloud' && appliedAttemptRef.current !== null
                 && appliedAttemptRef.current === resolvedAttemptIdRef.current) return;
             operationScope.cancel(); resolvedAttemptIdRef.current = null; pendingRef.current = null; appliedAttemptRef.current = null; bindingRef.current = null;
-            setResolveState('idle'); setGranted(null); return;
+            setStatus('idle'); setGranted(null); return;
         }
         if (!allowAutoResolve || !shouldResolveBattle(activeBattle, resolvedAttemptIdRef.current)) return;
         const attemptId = activeBattle!.battleAttemptId!;
@@ -179,5 +182,7 @@ export function useCloudBattleResolve(allowAutoResolve = true): UseCloudBattleRe
         if (pending) void runResolve(pending.attemptId, pending.actions);
     };
 
-    return { resolveState, granted, retry };
+    const failure = typeof status !== 'string' && status.failedAttemptId === activeBattle?.battleAttemptId ? status : null;
+    const resolveState = typeof status === 'string' ? status : failure ? 'error' : 'idle';
+    return { resolveState, failure, granted, retry };
 }

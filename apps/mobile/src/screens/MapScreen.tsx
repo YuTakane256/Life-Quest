@@ -1,7 +1,8 @@
 import { blocksBattleStart } from '@life-quest/core/battleResultRecovery';
 import { battleResultRecovery } from '../platform/battleResultRecovery';
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { AccessibilityInfo, Alert, AppState, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LAYOUT_TOKENS, type ThemePalette } from '@life-quest/core/designTokens';
 import { TAB_SCREEN_EDGES } from '../theme/layout';
@@ -23,6 +24,9 @@ import { MapOverview, MapStageCard } from '../components/MapOverview';
 import { getBattleImage, getMapImage } from '../assets/mapImages';
 import { BattleOverview } from '../components/BattleOverview';
 import { useAutomaticBattle } from '../hooks/useAutomaticBattle';
+import { getBattleResultView } from './battleScreenModel';
+
+const SAVED_RESULT_SEND_FAILURE = '戦闘結果の送信に失敗しました。';
 
 export default function MapScreen() {
     const character = useMobileGameStore((state) => state.character);
@@ -31,16 +35,17 @@ export default function MapScreen() {
     const hasHydrated = useMobileGameStore((state) => state.hasHydrated);
     const performBattleAction = useMobileGameStore((state) => state.performBattleAction);
     const clearActiveBattle = useMobileGameStore((state) => state.clearActiveBattle);
-    const { resolveState, granted, retry: retryResolve } = useBattleResult();
+    const { resolveState, failure: resultFailure, granted, retry: retryResolve } = useBattleResult();
     const recovery = useSyncExternalStore(battleResultRecovery.subscribe, battleResultRecovery.getState);
     const recoveryBlocksStart = blocksBattleStart(recovery);
     const recoveryBlocked = recovery.phase === 'blocked';
     const recoverySending = recovery.phase === 'sending';
+    const showRecovery = recoveryBlocked || (recovery.pending !== null && recovery.pending.attemptId !== activeBattle?.battleAttemptId);
     const recoveryActionLabel = recoveryBlocked ? '保存データを再確認する' : '保存した戦闘結果を再送する';
     let recoveryMessage = '保存した戦闘結果を再送できます。';
     if (recoveryBlocked) recoveryMessage = '保存した戦闘結果を読み込めませんでした。';
     else if (recoverySending) recoveryMessage = '保存した戦闘結果を送信中…';
-    else if (recovery.phase === 'failed') recoveryMessage = '戦闘結果の送信に失敗しました。同じ結果を再送できます。';
+    else if (recovery.phase === 'failed') recoveryMessage = `${SAVED_RESULT_SEND_FAILURE}同じ結果を再送できます。`;
 
     const { palette } = usePalette();
     const styles = useMemo(() => createStyles(palette), [palette]);
@@ -59,6 +64,30 @@ export default function MapScreen() {
     };
     const { isStarting: busy, feedback: startFeedback, startStage, retry: retryStart, clearError: clearStartError } = useBattleStart();
     useAutomaticBattle(activeBattle, hasHydrated && !busy);
+
+    let failureSource: object | string | null = null;
+    let failureAnnouncement: string | null = null;
+    if (hasHydrated && showRecovery && (recoveryBlocked || recovery.phase === 'failed')) {
+        failureSource = recovery;
+        failureAnnouncement = recoveryBlocked
+            ? `${recoveryMessage}「保存データを再確認」で読み込み直せます。`
+            : `${SAVED_RESULT_SEND_FAILURE}「再送する」で同じ結果を送れます。`;
+    } else if (hasHydrated && startFeedback?.phase === 'failed') {
+        failureSource = startFeedback;
+        const retryHint = startFeedback.canRetry && !recoveryBlocksStart ? '画面下の「再試行」でやり直せます。' : '';
+        failureAnnouncement = `ステージ ${startFeedback.stage} の開始に失敗。${startFeedback.message}${retryHint}`;
+    } else if (hasHydrated && resultFailure && activeBattle && activeBattle.state.outcome !== 'ongoing') {
+        const result = getBattleResultView({
+            outcome: activeBattle.state.outcome, rewardMode: activeBattle.rewardMode,
+            attemptId: activeBattle.battleAttemptId, resolveState, granted, xpReward: activeBattle.actors.enemy.xpReward,
+            stage: activeBattle.stage, busy,
+        });
+        if (result.canResend) {
+            failureSource = resultFailure;
+            failureAnnouncement = `${result.message}結果欄の「再送」で同じ結果を送れます。`;
+        }
+    }
+    useBattleFailureAnnouncement(failureSource, failureAnnouncement);
     const listRef = useRef<FlatList<StageDefinition>>(null);
     const requestedMap = MAP_CONFIG.find((map) => map.id === selectedMapId) ?? MAP_CONFIG[0];
     // A restored account can have less progress than the previously selected area.
@@ -112,7 +141,7 @@ export default function MapScreen() {
                     keyExtractor={(stage) => String(stage.stage)}
                     ListHeaderComponent={(
                         <View style={styles.headerContent}>
-                            {(recoveryBlocked || (recovery.pending && recovery.pending.attemptId !== activeBattle?.battleAttemptId)) && (
+                            {showRecovery && (
                                 <View style={styles.notice}>
                                     <Text style={styles.recoveryMessage} accessibilityLiveRegion="polite">{recoveryMessage}</Text>
                                     <View style={[styles.recoveryActions, compactMap && styles.stackedRecoveryActions]}>
@@ -218,6 +247,24 @@ export default function MapScreen() {
             </SafeAreaView>
         </View>
     );
+}
+
+function useBattleFailureAnnouncement(source: object | string | null, message: string | null) {
+    const focused = useRef(false);
+    const previous = useRef({ source, message });
+    useFocusEffect(useCallback(() => {
+        focused.current = true;
+        return () => { focused.current = false; };
+    }, []));
+
+    useEffect(() => {
+        const changed = previous.current.source !== source || previous.current.message !== message;
+        // Consume the change even off-screen so returning to the map does not replay an old failure.
+        previous.current = { source, message };
+        if (changed && message && focused.current && Platform.OS === 'ios' && AppState.currentState === 'active') {
+            AccessibilityInfo.announceForAccessibility(message);
+        }
+    }, [source, message]);
 }
 
 function createStyles(palette: ThemePalette) {
