@@ -32,6 +32,8 @@ type User = { id: string; session: { access_token: string; refresh_token: string
 // Only the receiving client's WebSocket uses this proxy. Auth and RPC go directly to the local API.
 async function createRealtimeProxy() {
     const upstream = new URL(api);
+    const host = upstream.hostname.replace(/^\[|\]$/g, '');
+    const port = Number(upstream.port || (upstream.protocol === 'https:' ? 443 : 80));
     const peers = new Map<Socket, Socket>();
     let available = true;
     const server = createServer((client) => {
@@ -39,10 +41,7 @@ async function createRealtimeProxy() {
             client.destroy();
             return;
         }
-        const remote = createConnection({
-            host: upstream.hostname.replace(/^\[|\]$/g, ''),
-            port: Number(upstream.port || (upstream.protocol === 'https:' ? 443 : 80)),
-        });
+        const remote = createConnection({ host, port });
         peers.set(client, remote);
         const disconnect = () => {
             peers.delete(client);
@@ -55,7 +54,7 @@ async function createRealtimeProxy() {
         remote.once('close', disconnect);
         client.pipe(remote).pipe(client);
     });
-    server.listen(0, '127.0.0.1');
+    server.listen(0, host);
     await once(server, 'listening');
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Local Realtime proxy did not open a TCP port');
@@ -66,8 +65,12 @@ async function createRealtimeProxy() {
             remote.destroy();
         }
     };
+    // Keep the original authority's hostname for WSS certificate validation.
+    const websocket = new URL('/realtime/v1', upstream);
+    websocket.protocol = upstream.protocol === 'https:' ? 'wss:' : 'ws:';
+    websocket.port = String(address.port);
     return {
-        url: `${upstream.protocol === 'https:' ? 'wss' : 'ws'}://127.0.0.1:${address.port}/realtime/v1`,
+        url: websocket.href,
         drop,
         resume: () => { available = true; },
         close: async () => {
@@ -216,8 +219,11 @@ describe.skipIf(!enabled)('同期復帰：実送信アダプタとローカルDB
         await start();
         const taskId = crypto.randomUUID();
         const write = async (name: string) => {
-            const { error } = await writer.client.rpc('upsert_task', { p_id: taskId, p_name: name, p_key: crypto.randomUUID() });
+            const { data, error } = await writer.client.rpc('upsert_task', { p_id: taskId, p_name: name, p_key: crypto.randomUUID() });
             expect(error).toBeNull();
+            const version = Number(data?.version);
+            expect(Number.isSafeInteger(version)).toBe(true);
+            return version;
         };
 
         await write('切断前');
@@ -229,9 +235,13 @@ describe.skipIf(!enabled)('同期復帰：実送信アダプタとローカルDB
 
         const proxy = await createRealtimeProxy();
         const realtime = new RealtimeClient(proxy.url, { params: { apikey: anon }, reconnectAfterMs: () => 250 });
-        const readiness = { count: 0, interrupted: false, rowEvents: 0 };
+        let readyCount = 0;
+        let interrupted = false;
+        const receivedVersions: number[] = [];
+        const recoveryReadyCounts: number[] = [];
         const recoveryPulls: Promise<void>[] = [];
         const reconnect = createRealtimeReconnectHandler(() => {
+            recoveryReadyCounts.push(readyCount);
             // Start from the production outbox barrier before asking the shared pull runner.
             const pull = receiver.controller.drainAndWait().then(({ retryablePending }) => {
                 if (retryablePending) throw new Error('Local Realtime fixture still has pending writes');
@@ -245,40 +255,41 @@ describe.skipIf(!enabled)('同期復帰：実送信アダプタとローカルDB
             await realtime.setAuth(user.session.access_token);
             realtime.channel(`cloud-sync-${user.id}`)
                 .on('system', {}, (payload) => {
+                    if (payload.extension === 'postgres_changes' && payload.status === 'ok') readyCount += 1;
                     reconnect.onSystemStatus(payload);
-                    if (payload.extension === 'postgres_changes' && payload.status === 'ok') readiness.count += 1;
                 })
-                .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'sync_versions', filter: `user_id=eq.${user.id}` },
-                    () => { readiness.rowEvents += 1; })
+                .on<{ current_version: number }>('postgres_changes',
+                    { event: 'UPDATE', schema: 'public', table: 'sync_versions', filter: `user_id=eq.${user.id}` },
+                    ({ new: row }) => { receivedVersions.push(Number(row.current_version)); })
                 .subscribe((status) => {
                     reconnect.onSubscriptionStatus(status);
-                    if (status === 'CHANNEL_ERROR') readiness.interrupted = true;
+                    if (status === 'CHANNEL_ERROR') interrupted = true;
                 });
-            await expect.poll(() => readiness.count, { timeout: 15000 }).toBeGreaterThan(0);
+            await expect.poll(() => readyCount, { timeout: 15000 }).toBeGreaterThan(0);
             expect(recoveryPulls).toHaveLength(0);
 
             proxy.drop();
-            await expect.poll(() => readiness.interrupted, { timeout: 10000 }).toBe(true);
-            await write('切断中');
+            await expect.poll(() => interrupted, { timeout: 10000 }).toBe(true);
+            const previousReadyCount = readyCount;
+            const missedVersion = await write('切断中');
             expect(receiver.tasks()).toContainEqual(expect.objectContaining({ id: taskId, name: '切断前' }));
             expect(receiver.afterVersions).toEqual([0]);
-            expect(readiness.rowEvents).toBe(0);
+            expect(receivedVersions).toEqual([]);
 
             proxy.resume();
             await expect.poll(() => recoveryPulls.length, { timeout: 15000 }).toBe(1);
             await recoveryPulls[0];
             expect(receiver.tasks()).toContainEqual(expect.objectContaining({ id: taskId, name: '切断中' }));
             expect(receiver.afterVersions).toEqual([0, cursor]);
-            expect(Number(receiver.disk.getItem(cursorKey))).toBeGreaterThan(cursor);
-            expect(readiness.rowEvents).toBe(0);
+            expect(Number(receiver.disk.getItem(cursorKey))).toBe(missedVersion);
+            expect(recoveryReadyCounts).toEqual([previousReadyCount + 1]);
+            expect(receivedVersions).toEqual([]);
 
-            await write('復旧後');
-            await expect.poll(() => readiness.rowEvents, { timeout: 10000 }).toBeGreaterThan(0);
+            const nextVersion = await write('復旧後');
+            await expect.poll(() => receivedVersions, { timeout: 10000 }).toContain(nextVersion);
             expect(recoveryPulls).toHaveLength(1);
         } finally {
-            realtime.disconnect();
-            await Promise.allSettled(recoveryPulls);
-            await proxy.close();
+            await Promise.all([realtime.disconnect(), proxy.close(), Promise.allSettled(recoveryPulls)]);
         }
     }, 50000);
 
