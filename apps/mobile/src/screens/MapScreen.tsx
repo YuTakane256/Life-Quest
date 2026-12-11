@@ -1,7 +1,7 @@
 import { blocksBattleStart } from '@life-quest/core/battleResultRecovery';
 import { battleResultRecovery } from '../platform/battleResultRecovery';
 import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Alert, FlatList, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LAYOUT_TOKENS, type ThemePalette } from '@life-quest/core/designTokens';
 import { TAB_SCREEN_EDGES } from '../theme/layout';
@@ -187,29 +187,30 @@ export default function MapScreen() {
                 {startFeedback && (
                     <View style={styles.startFeedbackBar}>
                         <View style={styles.startFeedbackContent}>
-                            <Text style={styles.startFeedbackTitle} accessibilityLiveRegion="polite">
-                                {startFeedback.phase === 'starting'
-                                    ? `ステージ ${startFeedback.stage} を開始中…`
-                                    : `ステージ ${startFeedback.stage} の開始に失敗`}
-                            </Text>
-                            {startFeedback.phase === 'failed' && (
-                                <>
+                            <ScrollView style={styles.startFeedbackScroll} contentContainerStyle={styles.startFeedbackCopy}
+                                alwaysBounceVertical={false}>
+                                <Text style={styles.startFeedbackTitle} accessibilityLiveRegion="polite">
+                                    {startFeedback.phase === 'starting'
+                                        ? `ステージ ${startFeedback.stage} を開始中…`
+                                        : `ステージ ${startFeedback.stage} の開始に失敗`}
+                                </Text>
+                                {startFeedback.phase === 'failed' && (
                                     <Text style={styles.recoveryMessage}>{startFeedback.message}</Text>
-                                    {startFeedback.canRetry && (
-                                        <Pressable
-                                            accessibilityRole="button"
-                                            accessibilityLabel="バトル開始を再試行する"
-                                            accessibilityHint={`ステージ ${startFeedback.stage}`}
-                                            accessibilityState={{ disabled: recoveryBlocksStart }}
-                                            disabled={recoveryBlocksStart}
-                                            onPress={() => void retryStart()}
-                                            style={({ pressed }) => [styles.recoveryButton, styles.recoveryRetry,
-                                                (pressed || recoveryBlocksStart) && styles.muted]}
-                                        >
-                                            <Text style={[styles.recoveryButtonText, styles.recoveryRetryText]}>再試行</Text>
-                                        </Pressable>
-                                    )}
-                                </>
+                                )}
+                            </ScrollView>
+                            {startFeedback.phase === 'failed' && startFeedback.canRetry && (
+                                <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel="バトル開始を再試行する"
+                                    accessibilityHint={`ステージ ${startFeedback.stage}`}
+                                    accessibilityState={{ disabled: recoveryBlocksStart }}
+                                    disabled={recoveryBlocksStart}
+                                    onPress={() => void retryStart()}
+                                    style={({ pressed }) => [styles.recoveryButton, styles.recoveryRetry, styles.startFeedbackRetry,
+                                        (pressed || recoveryBlocksStart) && styles.muted]}
+                                >
+                                    <Text style={[styles.recoveryButtonText, styles.recoveryRetryText]}>再試行</Text>
+                                </Pressable>
                             )}
                         </View>
                     </View>
@@ -244,9 +245,12 @@ function createStyles(palette: ThemePalette) {
         recoveryDiscard: { backgroundColor: palette.bg.card, borderWidth: 1, borderColor: palette.border.default },
         recoveryButtonText: { color: palette.text.primary, fontSize: 12, lineHeight: 18, fontWeight: '800', textAlign: 'center' },
         recoveryRetryText: { color: '#fff' },
-        startFeedbackBar: { backgroundColor: palette.bg.secondary, borderTopWidth: 1, borderColor: palette.border.default },
+        startFeedbackBar: { maxHeight: '66%', backgroundColor: palette.bg.secondary, borderTopWidth: 1, borderColor: palette.border.default },
         startFeedbackContent: { width: '100%', maxWidth: LAYOUT_TOKENS.page.maxWidth,
-            alignSelf: 'center', paddingHorizontal: LAYOUT_TOKENS.page.detailHorizontal, paddingVertical: 12, gap: 8 },
+            alignSelf: 'center', flexShrink: 1, paddingHorizontal: LAYOUT_TOKENS.page.detailHorizontal, paddingVertical: 12, gap: 8 },
+        startFeedbackScroll: { flexGrow: 0, flexShrink: 1 },
+        startFeedbackCopy: { gap: 8 },
+        startFeedbackRetry: { flexShrink: 0 },
         startFeedbackTitle: { color: palette.text.primary, fontSize: 14, lineHeight: 20, fontWeight: '800' },
     });
 }
