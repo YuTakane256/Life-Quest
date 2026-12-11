@@ -35,6 +35,7 @@ import {
     createAccountBoundCloudPullFetcher,
     createCloudPullRunner,
     createInsurancePullScheduler,
+    createRealtimeReconnectHandler,
 } from '@life-quest/core/cloudPull';
 import {
     createInactiveCloudSyncState,
@@ -316,14 +317,17 @@ export function startWebCloudSync(userId: string): CloudSyncHandle | null {
     });
 
     // Realtime: 全書き込み操作が必ずsync_versionsをUPDATEするため、1購読で全変更を検知できる
+    const onRealtimeChange = (): void => { void recoverConnection().catch(() => undefined); };
+    const realtimeReconnect = createRealtimeReconnectHandler(onRealtimeChange);
     const channel = client
         .channel(`cloud-sync-${userId}`)
+        .on('system', {}, realtimeReconnect.onSystemStatus)
         .on(
             'postgres_changes',
             { event: 'UPDATE', schema: 'public', table: 'sync_versions', filter: `user_id=eq.${userId}` },
-            () => { void recoverConnection().catch(() => undefined); },
+            onRealtimeChange,
         )
-        .subscribe();
+        .subscribe(realtimeReconnect.onSubscriptionStatus);
 
     const onVisibilityChange = (): void => {
         if (!isCurrent()) return;

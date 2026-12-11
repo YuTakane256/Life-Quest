@@ -31,8 +31,8 @@ const mocks = vi.hoisted(() => {
             },
             channel: () => {
                 const channel = {
-                    on: (_event: string, _filter: unknown, callback: () => void) => {
-                        realtime.push(callback);
+                    on: (event: string, _filter: unknown, callback: () => void) => {
+                        if (event === 'postgres_changes') realtime.push(callback);
                         return channel;
                     },
                     subscribe: () => channel,
