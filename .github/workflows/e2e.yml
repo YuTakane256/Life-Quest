@@ -33,18 +33,19 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Run end-to-end tests
-        run: npm run e2e
-
-      - name: Check Web security headers in Firefox and WebKit
+      - name: Run Chromium end-to-end and cross-browser security tests
         run: |
-          # The matching official image already includes both browsers and their system dependencies.
+          # The official image ships the browsers and Linux dependencies for this Playwright version.
           playwright_version="$(node -p "require('@playwright/test/package.json').version")"
-          docker run --rm --init --user "$(id -u):$(id -g)" \
+          docker run --rm --init --shm-size=1g --user "$(id -u):$(id -g)" \
             --volume "$GITHUB_WORKSPACE:/work" --workdir /work \
             --volume "$(command -v node):/usr/local/bin/node:ro" --env CI=true \
             --env XDG_CONFIG_HOME=/tmp/lifequest-browser-config --env XDG_CACHE_HOME=/tmp/lifequest-browser-cache \
-            "mcr.microsoft.com/playwright:v${playwright_version}-noble" npm run e2e:security
+            "mcr.microsoft.com/playwright:v${playwright_version}-noble" bash -e -c '
+              echo "::group::Chromium end-to-end tests"
+              npm run e2e
+              echo "::endgroup::"
+              echo "::group::Firefox and WebKit security tests"
+              npm run e2e:security
+              echo "::endgroup::"
+            '
