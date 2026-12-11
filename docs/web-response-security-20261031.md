@@ -69,7 +69,7 @@ CSPの `frame-ancestors` 部分は[仕様](https://w3c.github.io/webappsec-csp/#
 ## Firefox・WebKitでの回帰確認
 
 通常のChromium回帰に加え、CIはFirefoxとWebKitでタスク画面の表示、タスク・設定ルートのHTTPヘッダー、
-別オリジンからの埋め込み拒否を確認します。CIの追加テストはPlaywrightの公式イメージで実行します。
+別オリジンからの埋め込み拒否を確認します。CIではChromiumの操作テストとFirefox・WebKitの追加テストを同じPlaywright公式イメージで実行します。イメージは `npm ci` が入れたPlaywrightと同じバージョンを使います。
 埋め込み確認では実際の設定画面を読み込み、
 CSPの有無で結果が変わることを確かめます。
 カメラ・マイク・位置情報などのブラウザーAPIでの確認は、引き続きChromiumで行います。
