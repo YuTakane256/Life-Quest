@@ -113,7 +113,6 @@ export function createAccountBoundCloudPullFetcher(deps: AccountBoundCloudPullDe
                     // eslint-disable-next-line preserve-caught-error -- Keep authentication diagnostics out of the public error.
                     throw new Error('cloud pull request failed');
                 }
-                // eslint-disable-next-line preserve-caught-error -- Raw SDK diagnostics must not survive as error.cause.
                 throw new CloudPullRequestError();
             }
             assertActive();
