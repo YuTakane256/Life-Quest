@@ -2,12 +2,14 @@
 /** Real backend + production controller/RPC/Edge/pull/cache code.
  * Network faults and disk restart are simulated; this is not device UI/staging QA.
  */
+import { once } from 'node:events';
+import { createConnection, createServer, type Socket } from 'node:net';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, RealtimeClient, type SupabaseClient } from '@supabase/supabase-js';
 import { notifyLogin, notifyTokenRefreshed, registerAuthLifecycleHooks, resetAuthLifecycleHooks } from '@life-quest/core/authLifecycle';
 import { createAccountBoundOutboxRpcClient, createCloudOutboxController } from '@life-quest/core/cloudOutboxController';
 import { createEdgeFunctionInvoker } from '@life-quest/core/edgeFunctions';
-import { CloudPullAuthError, cloudCursorKey, createAccountBoundCloudPullFetcher, createCloudPullRunner } from '@life-quest/core/cloudPull';
+import { CloudPullAuthError, cloudCursorKey, createAccountBoundCloudPullFetcher, createCloudPullRunner, createRealtimeReconnectHandler } from '@life-quest/core/cloudPull';
 import { applyPullBatchToCache, buildCanonicalGameSnapshot, buildCanonicalHabitSnapshot, buildCanonicalTaskSnapshot,
     buildStatsLogSnapshot, extractSyncedSettings, loadCloudCache, persistCloudCache } from '@life-quest/core/cloudCache';
 import { getTodayJst } from '@life-quest/core/dates';
@@ -26,6 +28,54 @@ const storage = () => {
 };
 type Storage = ReturnType<typeof storage>;
 type User = { id: string; session: { access_token: string; refresh_token: string } };
+
+// Only the receiving client's WebSocket uses this proxy. Auth and RPC go directly to the local API.
+async function createRealtimeProxy() {
+    const upstream = new URL(api);
+    const peers = new Map<Socket, Socket>();
+    let available = true;
+    const server = createServer((client) => {
+        if (!available) {
+            client.destroy();
+            return;
+        }
+        const remote = createConnection({
+            host: upstream.hostname.replace(/^\[|\]$/g, ''),
+            port: Number(upstream.port || (upstream.protocol === 'https:' ? 443 : 80)),
+        });
+        peers.set(client, remote);
+        const disconnect = () => {
+            peers.delete(client);
+            client.destroy();
+            remote.destroy();
+        };
+        client.on('error', disconnect);
+        remote.on('error', disconnect);
+        client.once('close', disconnect);
+        remote.once('close', disconnect);
+        client.pipe(remote).pipe(client);
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Local Realtime proxy did not open a TCP port');
+    const drop = () => {
+        available = false;
+        for (const [client, remote] of peers) {
+            client.destroy();
+            remote.destroy();
+        }
+    };
+    return {
+        url: `${upstream.protocol === 'https:' ? 'wss' : 'ws'}://127.0.0.1:${address.port}/realtime/v1`,
+        drop,
+        resume: () => { available = true; },
+        close: async () => {
+            drop();
+            await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+        },
+    };
+}
 
 async function createDevice(user: User, disk: Storage = storage(), initiallyOffline = false) {
     const network = {
@@ -159,6 +209,78 @@ describe.skipIf(!enabled)('同期復帰：実送信アダプタとローカルDB
         const { data, error } = await admin.from('characters').select('total_xp,gacha_count').eq('user_id', user.id).single();
         expect(error).toBeNull(); return data!;
     }
+
+    it('Realtimeだけの切断中に別クライアントで確定したタスクを再購読時の差分で受信する', async () => {
+        const receiver = await device();
+        const writer = await device();
+        await start();
+        const taskId = crypto.randomUUID();
+        const write = async (name: string) => {
+            const { error } = await writer.client.rpc('upsert_task', { p_id: taskId, p_name: name, p_key: crypto.randomUUID() });
+            expect(error).toBeNull();
+        };
+
+        await write('切断前');
+        await receiver.pull.flush();
+        const cursorKey = cloudCursorKey(user.id);
+        const cursor = Number(receiver.disk.getItem(cursorKey));
+        expect(cursor).toBeGreaterThan(0);
+        expect(receiver.tasks()).toContainEqual(expect.objectContaining({ id: taskId, name: '切断前' }));
+
+        const proxy = await createRealtimeProxy();
+        const realtime = new RealtimeClient(proxy.url, { params: { apikey: anon }, reconnectAfterMs: () => 250 });
+        const readiness = { count: 0, interrupted: false, rowEvents: 0 };
+        const recoveryPulls: Promise<void>[] = [];
+        const reconnect = createRealtimeReconnectHandler(() => {
+            // Start from the production outbox barrier before asking the shared pull runner.
+            const pull = receiver.controller.drainAndWait().then(({ retryablePending }) => {
+                if (retryablePending) throw new Error('Local Realtime fixture still has pending writes');
+                return receiver.pull.flush();
+            });
+            recoveryPulls.push(pull);
+            void pull.catch(() => undefined); // Collected and asserted below.
+        });
+
+        try {
+            await realtime.setAuth(user.session.access_token);
+            realtime.channel(`cloud-sync-${user.id}`)
+                .on('system', {}, (payload) => {
+                    reconnect.onSystemStatus(payload);
+                    if (payload.extension === 'postgres_changes' && payload.status === 'ok') readiness.count += 1;
+                })
+                .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'sync_versions', filter: `user_id=eq.${user.id}` },
+                    () => { readiness.rowEvents += 1; })
+                .subscribe((status) => {
+                    reconnect.onSubscriptionStatus(status);
+                    if (status === 'CHANNEL_ERROR') readiness.interrupted = true;
+                });
+            await expect.poll(() => readiness.count, { timeout: 15000 }).toBeGreaterThan(0);
+            expect(recoveryPulls).toHaveLength(0);
+
+            proxy.drop();
+            await expect.poll(() => readiness.interrupted, { timeout: 10000 }).toBe(true);
+            await write('切断中');
+            expect(receiver.tasks()).toContainEqual(expect.objectContaining({ id: taskId, name: '切断前' }));
+            expect(receiver.afterVersions).toEqual([0]);
+            expect(readiness.rowEvents).toBe(0);
+
+            proxy.resume();
+            await expect.poll(() => recoveryPulls.length, { timeout: 15000 }).toBe(1);
+            await recoveryPulls[0];
+            expect(receiver.tasks()).toContainEqual(expect.objectContaining({ id: taskId, name: '切断中' }));
+            expect(receiver.afterVersions).toEqual([0, cursor]);
+            expect(Number(receiver.disk.getItem(cursorKey))).toBeGreaterThan(cursor);
+            expect(readiness.rowEvents).toBe(0);
+
+            await write('復旧後');
+            await expect.poll(() => readiness.rowEvents, { timeout: 10000 }).toBeGreaterThan(0);
+            expect(recoveryPulls).toHaveLength(1);
+        } finally {
+            realtime.disconnect();
+            await Promise.allSettled(recoveryPulls);
+            await proxy.close();
+        }
+    }, 50000);
 
     it('Web→Mobile作成とMobile→Web編集が全タスク項目/サブタスクを維持して収束する', async () => {
         const web = await device(); const mobile = await device(); await start();
