@@ -36,6 +36,11 @@ export default function MapScreen() {
     const recoveryBlocksStart = blocksBattleStart(recovery);
     const recoveryBlocked = recovery.phase === 'blocked';
     const recoverySending = recovery.phase === 'sending';
+    const recoveryActionLabel = recoveryBlocked ? '保存データを再確認する' : '保存した戦闘結果を再送する';
+    let recoveryMessage = '保存した戦闘結果を再送できます。';
+    if (recoveryBlocked) recoveryMessage = '保存した戦闘結果を読み込めませんでした。';
+    else if (recoverySending) recoveryMessage = '保存した戦闘結果を送信中…';
+    else if (recovery.phase === 'failed') recoveryMessage = '戦闘結果の送信に失敗しました。同じ結果を再送できます。';
 
     const { palette } = usePalette();
     const styles = useMemo(() => createStyles(palette), [palette]);
@@ -108,27 +113,35 @@ export default function MapScreen() {
                     ListHeaderComponent={(
                         <View style={styles.headerContent}>
                             {(recoveryBlocked || (recovery.pending && recovery.pending.attemptId !== activeBattle?.battleAttemptId)) && (
-                                <View style={styles.notice} accessibilityRole="alert">
-                                    <Text style={styles.noticeText}>{recoveryBlocked ? '保存した戦闘結果を読み込めませんでした。' : recoverySending ? '保存した戦闘結果を送信中…' : recovery.phase === 'failed' ? '戦闘結果の送信に失敗しました。同じ結果を再送できます。' : '保存した戦闘結果を再送できます。'}</Text>
-                                    <Pressable accessibilityRole="button" disabled={recoverySending} accessibilityState={{ disabled: recoverySending }}
-                                        accessibilityLabel={recoveryBlocked ? '保存データを再確認する' : '保存した戦闘結果を再送する'}
-                                        style={({ pressed }) => [styles.noticeRetryButton, (pressed || recoverySending) && styles.muted]}
-                                        onPress={() => { if (recoveryBlocked) void battleResultRecovery.load(); else if (recovery.pending) void battleResultRecovery.retry(recovery.pending); }}>
-                                        <Text style={styles.noticeText}>{recoveryBlocked ? '保存データを再確認する' : '保存した戦闘結果を再送する'}</Text>
-                                    </Pressable>
-                                    {battleResultRecovery.canDiscard(recovery) && (
-                                        <Pressable accessibilityRole="button" style={styles.noticeRetryButton}
-                                            onPress={() => Alert.alert('端末に残った戦闘結果を破棄しますか？', '未送信の報酬は受け取れなくなります。', [
-                                                { text: 'キャンセル', style: 'cancel' },
-                                                { text: '破棄する', style: 'destructive', onPress: () => {
-                                                    void battleResultRecovery.discard(recovery).then((discarded) => {
-                                                        if (!discarded) void battleResultRecovery.load();
-                                                    });
-                                                } },
-                                            ])}>
-                                            <Text style={styles.noticeText}>保存した結果を破棄する</Text>
+                                <View style={styles.notice}>
+                                    <Text style={styles.recoveryMessage} accessibilityLiveRegion="polite">{recoveryMessage}</Text>
+                                    <View style={[styles.recoveryActions, compactMap && styles.stackedRecoveryActions]}>
+                                        <Pressable accessibilityRole="button" disabled={recoverySending} accessibilityState={{ disabled: recoverySending }}
+                                            accessibilityLabel={recoveryActionLabel}
+                                            style={({ pressed }) => [styles.recoveryButton, styles.recoveryRetry, (pressed || recoverySending) && styles.muted]}
+                                            onPress={() => {
+                                                if (recoveryBlocked) void battleResultRecovery.load();
+                                                else if (recovery.pending) void battleResultRecovery.retry(recovery.pending);
+                                            }}>
+                                            <Text style={[styles.recoveryButtonText, styles.recoveryRetryText]}>
+                                                {recoveryBlocked ? '保存データを再確認' : '再送する'}
+                                            </Text>
                                         </Pressable>
-                                    )}
+                                        {battleResultRecovery.canDiscard(recovery) && (
+                                            <Pressable accessibilityRole="button"
+                                                style={({ pressed }) => [styles.recoveryButton, styles.recoveryDiscard, pressed && styles.muted]}
+                                                onPress={() => Alert.alert('端末に残った戦闘結果を破棄しますか？', '未送信の報酬は受け取れなくなります。', [
+                                                    { text: 'キャンセル', style: 'cancel' },
+                                                    { text: '破棄する', style: 'destructive', onPress: () => {
+                                                        void battleResultRecovery.discard(recovery).then((discarded) => {
+                                                            if (!discarded) void battleResultRecovery.load();
+                                                        });
+                                                    } },
+                                                ])}>
+                                                <Text style={styles.recoveryButtonText}>保存した結果を破棄する</Text>
+                                            </Pressable>
+                                        )}
+                                    </View>
                                 </View>
                             )}
                             {!activeBattle && (battleProgress.battleUnlocked ? (
@@ -204,6 +217,14 @@ function createStyles(palette: ThemePalette) {
         muted: { opacity: 0.45 },
         notice: { marginBottom: 16, borderRadius: 8, borderWidth: 1, borderColor: palette.border.active, backgroundColor: palette.bg.secondary, padding: 12, gap: 8 },
         noticeText: { color: palette.text.secondary, fontSize: 13, lineHeight: 18 },
+        recoveryMessage: { color: palette.text.primary, fontSize: 14, lineHeight: 20 },
+        recoveryActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+        stackedRecoveryActions: { flexDirection: 'column', flexWrap: 'nowrap' },
+        recoveryButton: { minWidth: 44, minHeight: 44, maxWidth: '100%', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+        recoveryRetry: { backgroundColor: palette.accent.primary },
+        recoveryDiscard: { backgroundColor: palette.bg.card, borderWidth: 1, borderColor: palette.border.default },
+        recoveryButtonText: { color: palette.text.primary, fontSize: 12, lineHeight: 18, fontWeight: '800', textAlign: 'center' },
+        recoveryRetryText: { color: '#fff' },
         noticeRetryButton: { alignSelf: 'flex-start', minHeight: 32, paddingHorizontal: 10, borderRadius: 8, justifyContent: 'center', backgroundColor: palette.bg.card, borderWidth: 1, borderColor: palette.border.active },
         noticeRetryText: { color: palette.text.primary, fontSize: 12, fontWeight: '800' },
     });

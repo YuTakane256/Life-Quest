@@ -1,4 +1,4 @@
-import { act, createElement, forwardRef, StrictMode, useEffect, useImperativeHandle, type ReactNode } from 'react';
+import { act, createElement, forwardRef, StrictMode, type CSSProperties, useEffect, useImperativeHandle, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { notifyLogin, notifyLogout, registerAuthLifecycleHooks, resetAuthLifecycleHooks } from '@life-quest/core/authLifecycle';
@@ -11,7 +11,7 @@ import RootLayout from '../../app/_layout';
 import MapScreen from './MapScreen';
 import { useMobileGameStore } from '../stores/useMobileGameStore';
 
-const mocks = vi.hoisted(() => ({ route: 'map', retainMap: false, fontScale: 1, auth: vi.fn(), start: vi.fn(), resolve: vi.fn() }));
+const mocks = vi.hoisted(() => ({ route: 'map', retainMap: false, width: 402, fontScale: 1, alert: vi.fn(), auth: vi.fn(), start: vi.fn(), resolve: vi.fn() }));
 vi.mock('../platform/auth', () => ({ getBattleAuthState: mocks.auth, getGameAuthState: mocks.auth,
     startAuthSessionListener: () => () => {}, startMobileAuthLinkListener: () => () => {} }));
 vi.mock('../platform/battleCloud', () => ({ startCloudBattleAttempt: mocks.start, resolveCloudBattleAttempt: mocks.resolve }));
@@ -47,16 +47,32 @@ vi.mock('expo-router', () => ({
     useFocusEffect: (callback: () => void | (() => void)) => useEffect(() => mocks.route === 'map' ? callback() : undefined, [callback, mocks.route]),
 }));
 vi.mock('react-native', () => {
-    type Props = { children?: ReactNode; accessibilityLabel?: string; onPress?: () => void; disabled?: boolean; ref?: React.Ref<HTMLDivElement> };
-    const box = ({ children, accessibilityLabel, ref }: Props) => createElement('div', { 'aria-label': accessibilityLabel, ref }, children);
+    type MockStyle = CSSProperties | false | undefined | MockStyle[];
+    type Props = {
+        children?: ReactNode;
+        accessibilityLabel?: string;
+        onPress?: () => void;
+        disabled?: boolean;
+        ref?: React.Ref<HTMLDivElement>;
+        style?: MockStyle | ((state: { pressed: boolean }) => MockStyle);
+    };
+    const flatten = (value: MockStyle): CSSProperties => Array.isArray(value)
+        ? Object.assign({}, ...value.map(flatten))
+        : value || {};
+    const box = ({ children, accessibilityLabel, ref, style }: Props) =>
+        createElement('div', { 'aria-label': accessibilityLabel, ref, style: typeof style === 'function' ? undefined : flatten(style) }, children);
     return { View: box, ScrollView: box, Text: ({ children, accessibilityLabel }: Props) => createElement('span', { 'aria-label': accessibilityLabel }, children), Image: () => null,
-        Pressable: ({ children, accessibilityLabel, onPress, disabled }: Props) => createElement('button', { 'aria-label': accessibilityLabel, onClick: onPress, disabled }, children),
+        Alert: { alert: mocks.alert },
+        Pressable: ({ children, accessibilityLabel, onPress, disabled, style }: Props) => createElement('button', {
+            'aria-label': accessibilityLabel, onClick: onPress, disabled,
+            style: flatten(typeof style === 'function' ? style({ pressed: false }) : style),
+        }, children),
         FlatList: forwardRef(({ data, ListHeaderComponent, renderItem }: { data: unknown[]; ListHeaderComponent: ReactNode; renderItem: (props: { item: unknown }) => ReactNode }, ref) => {
             useImperativeHandle(ref, () => ({ scrollToOffset() {} }));
             return createElement('div', {}, ListHeaderComponent, ...data.map((item, index) => createElement('div', { key: index }, renderItem({ item }))));
         }),
         StyleSheet: { create: <T,>(value: T) => value },
-        useWindowDimensions: () => ({ width: 402, height: 874, fontScale: mocks.fontScale }),
+        useWindowDimensions: () => ({ width: mocks.width, height: 874, fontScale: mocks.fontScale }),
         AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     };
 });
@@ -85,7 +101,7 @@ async function render(route = 'map') { const first = !mounted; mocks.route = rou
 }
 const retryLabel = 'バトル結果の同期を再送する';
 beforeEach(async () => {
-    nativeDisk.clear(); resetAuthLifecycleHooks(); await notifyLogin('a'); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.useFakeTimers(); vi.clearAllMocks(); mocks.retainMap = false; mocks.fontScale = 1;
+    nativeDisk.clear(); resetAuthLifecycleHooks(); await notifyLogin('a'); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.useFakeTimers(); vi.clearAllMocks(); mocks.retainMap = false; mocks.width = 402; mocks.fontScale = 1;
     mocks.auth.mockResolvedValue({ kind: 'authenticated', userId: 'a' }); mocks.resolve.mockResolvedValue(response()); mocks.start.mockResolvedValue(null);
     useMobileGameStore.setState({ ...createInitialGameStateSnapshot(), hasHydrated: true, activeBattle: terminal(),
         lastLevelUp: null, battleProgress: { battleUnlocked: true, currentStage: 1, maxClearedStage: 0 } });
@@ -128,6 +144,69 @@ describe('Mobile battle results through real root/map and navigation/native stub
         expect(button('保存した戦闘結果を再送する')).toBeUndefined();
         expect(useMobileGameStore.getState().character.totalXp).toBe(0);
     });
+    it.each([
+        { width: 402, fontScale: 1, direction: 'row' },
+        { width: 320, fontScale: 1, direction: 'column' },
+        { width: 402, fontScale: 3.2, direction: 'column' },
+    ])('lays out saved result controls at width $width and scale $fontScale', async ({ width, fontScale, direction }) => {
+        mocks.width = width;
+        mocks.fontScale = fontScale;
+        const resultKey = battleResultRecoveryKey('a');
+        const actions = [{ type: 'attack' }];
+        nativeDisk.set(resultKey, JSON.stringify({ version: 1, userId: 'a', attemptId: 'saved', key: 'saved-key', actions }));
+        useMobileGameStore.setState({ activeBattle: null });
+        await render();
+
+        const retry = '保存した戦闘結果を再送する';
+        const discard = '保存した結果を破棄する';
+        expect(button(retry)?.parentElement?.style.flexDirection).toBe(direction);
+        expect(button(discard)?.parentElement).toBe(button(retry)?.parentElement);
+        expect(button(retry)?.style.minHeight).toBe('44px');
+        expect(button(discard)?.style.minHeight).toBe('44px');
+        expect(button('ステージ 1 スタート')?.disabled).toBe(true);
+        expect(mocks.resolve).not.toHaveBeenCalled();
+
+        const pending = deferred<unknown>();
+        mocks.resolve.mockReturnValueOnce(pending.promise);
+        await click(retry);
+        expect(button(retry)?.disabled).toBe(true);
+        expect(button(discard)).toBeUndefined();
+        expect(button('ステージ 1 スタート')?.disabled).toBe(true);
+        expect(mocks.resolve).toHaveBeenCalledExactlyOnceWith('saved', actions, {
+            expectedUserId: 'a', idempotencyKey: 'saved-key', isActive: expect.any(Function),
+        });
+        await act(async () => pending.resolve(response()));
+        expect(nativeDisk.has(resultKey)).toBe(false);
+        expect(button(retry)).toBeUndefined();
+        expect(button('ステージ 1 スタート')?.disabled).toBe(false);
+    });
+
+    it('keeps the saved result until destructive confirmation and clears it without sending', async () => {
+        const resultKey = battleResultRecoveryKey('a');
+        nativeDisk.set(resultKey, JSON.stringify({
+            version: 1, userId: 'a', attemptId: 'saved', key: 'saved-key', actions: [{ type: 'attack' }],
+        }));
+        useMobileGameStore.setState({ activeBattle: null });
+        await render();
+        const discard = '保存した結果を破棄する';
+        await click(discard);
+        expect(mocks.alert).toHaveBeenCalledWith(
+            '端末に残った戦闘結果を破棄しますか？',
+            '未送信の報酬は受け取れなくなります。',
+            [
+                { text: 'キャンセル', style: 'cancel' },
+                { text: '破棄する', style: 'destructive', onPress: expect.any(Function) },
+            ],
+        );
+        expect(nativeDisk.has(resultKey)).toBe(true);
+        const confirm = mocks.alert.mock.lastCall?.[2][1].onPress;
+        await act(async () => confirm());
+        expect(nativeDisk.has(resultKey)).toBe(false);
+        expect(button(discard)).toBeUndefined();
+        expect(button('ステージ 1 スタート')?.disabled).toBe(false);
+        expect(mocks.resolve).not.toHaveBeenCalled();
+    });
+
     it('retries the original action snapshot even if the same terminal attempt changes while away', async () => {
         mocks.resolve.mockRejectedValueOnce(new TypeError('lost')); await render(); await render('tasks');
         await act(async () => useMobileGameStore.setState((game) => ({ activeBattle: { ...game.activeBattle!, actions: [{ type: 'skill', skillId: 'guard_stance' }] } })));
