@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
     cloudCursorKey,
     CloudPullAuthError,
+    CloudPullRequestError,
     cloudOutboxKey,
     createCloudPullRunner,
     createInsurancePullScheduler,
@@ -140,7 +141,7 @@ describe('createCloudPullRunner', () => {
         const first = runner.flush();
         await oldPageStarted;
         const queued = runner.flush();
-        failOld(new TypeError('previous connection lost'));
+        failOld(new CloudPullRequestError());
         await Promise.all([first, queued]);
 
         expect(deps.fetchBatch.mock.calls).toEqual([[0, 200], [3, 200], [3, 200]]);
@@ -177,9 +178,9 @@ describe('createCloudPullRunner', () => {
     it('tries a queued receive at most once on consecutive failures', async () => {
         const { deps, cursorWrites } = makeDeps([]);
         const runner = createCloudPullRunner(deps);
-        const outage = new TypeError('still offline');
+        const outage = new CloudPullRequestError();
         deps.fetchBatch
-            .mockRejectedValueOnce(new TypeError('previous connection lost'))
+            .mockRejectedValueOnce(new CloudPullRequestError())
             .mockImplementationOnce(async () => {
                 runner.requestPull();
                 throw outage;
@@ -190,6 +191,26 @@ describe('createCloudPullRunner', () => {
         await expect(Promise.all([first, queued])).rejects.toBe(outage);
         expect(deps.fetchBatch).toHaveBeenCalledTimes(2);
         expect(cursorWrites).toEqual([]);
+    });
+
+    it('can honor a later reconnect after an intervening successful pull', async () => {
+        const { deps, cursorWrites } = makeDeps([]);
+        const runner = createCloudPullRunner(deps);
+        deps.fetchBatch
+            .mockRejectedValueOnce(new CloudPullRequestError())
+            .mockImplementationOnce(async () => {
+                runner.requestPull(); // A new request is coalesced while this pull succeeds.
+                return { next_cursor: 3, has_more: false };
+            })
+            .mockImplementationOnce(async () => {
+                runner.requestPull(); // The second reconnect arrives before the stale request fails.
+                throw new CloudPullRequestError();
+            })
+            .mockResolvedValueOnce({ next_cursor: 5, has_more: false });
+
+        await Promise.all([runner.flush(), runner.flush()]);
+        expect(deps.fetchBatch.mock.calls).toEqual([[0, 200], [0, 200], [3, 200], [3, 200]]);
+        expect(cursorWrites).toEqual([3, 5]);
     });
 
     it('namespaceキーはuser_idごとに分離される（ADR-009）', () => {

@@ -54,6 +54,36 @@ describe('account-bound cloud pull', () => {
         await expect(f.fetchBatch(3, 20)).rejects.toThrow(refreshedAgain ? 'cloud pull request failed' : 'cloud pull authentication required');
         expect(f.call.mock.calls).toEqual([[3, 20, owner.accessToken], [3, 20, refreshed.accessToken]]);
     });
+    it('does not extend the existing 401 retry cap when another pull is queued', async () => {
+        const f = fixture();
+        const second = { ...owner, accessToken: 'a-second-token' };
+        const third = { ...owner, accessToken: 'a-third-token' };
+        f.getSession.mockResolvedValueOnce(owner).mockResolvedValueOnce(second)
+            .mockResolvedValueOnce(third).mockResolvedValue({ ...owner, accessToken: 'a-fourth-token' });
+        f.call.mockRejectedValue(new CloudPullAuthError('request'));
+        const applyBatch = vi.fn();
+        const writeCursor = vi.fn();
+        const runner = createCloudPullRunner({ fetchBatch: f.fetchBatch, readCursor: async () => 3, applyBatch, writeCursor });
+
+        await expect(Promise.all([runner.flush(), runner.flush()])).rejects.toThrow(/^cloud pull request failed$/);
+        expect(f.call.mock.calls).toEqual([[3, 200, owner.accessToken], [3, 200, second.accessToken]]);
+        expect(applyBatch).not.toHaveBeenCalled();
+        expect(writeCursor).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid receive envelope without another request when a pull is queued', async () => {
+        const f = fixture();
+        f.call.mockResolvedValueOnce({ next_cursor: 2, has_more: false });
+        const applyBatch = vi.fn();
+        const writeCursor = vi.fn();
+        const runner = createCloudPullRunner({ fetchBatch: f.fetchBatch, readCursor: async () => 3, applyBatch, writeCursor });
+
+        await expect(Promise.all([runner.flush(), runner.flush()])).rejects.toThrow(/^cloud pull response invalid$/);
+        expect(f.call).toHaveBeenCalledExactlyOnceWith(3, 200, owner.accessToken);
+        expect(applyBatch).not.toHaveBeenCalled();
+        expect(writeCursor).not.toHaveBeenCalled();
+    });
+
     it('does not retry a rejected page with another account’s token', async () => {
         const f = fixture();
         f.getSession.mockResolvedValueOnce(owner).mockResolvedValue({ userId: 'b', accessToken: 'b-token' });

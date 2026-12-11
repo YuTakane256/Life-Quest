@@ -49,6 +49,14 @@ export class CloudPullAuthError extends Error {
     }
 }
 
+/** Sanitized failure from the receive request itself, eligible for a queued retry. */
+export class CloudPullRequestError extends Error {
+    constructor() {
+        super('cloud pull request failed');
+        this.name = 'CloudPullRequestError';
+    }
+}
+
 export interface CloudPullSession {
     userId: string;
     accessToken: string;
@@ -102,9 +110,11 @@ export function createAccountBoundCloudPullFetcher(deps: AccountBoundCloudPullDe
                         accessToken = current.accessToken;
                         continue;
                     }
+                    // eslint-disable-next-line preserve-caught-error -- Keep authentication diagnostics out of the public error.
+                    throw new Error('cloud pull request failed');
                 }
-                // eslint-disable-next-line preserve-caught-error -- Raw SDK/storage diagnostics must not survive as error.cause.
-                throw new Error('cloud pull request failed');
+                // eslint-disable-next-line preserve-caught-error -- Raw SDK diagnostics must not survive as error.cause.
+                throw new CloudPullRequestError();
             }
             assertActive();
             // A same-owner token refresh is valid; a different owner must never seed this cache.
@@ -141,7 +151,7 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
     let running: Promise<void> | null = null;
     let dirty = false;
 
-    const pullLoop = async (): Promise<{ fetchError: unknown } | undefined> => {
+    const pullLoop = async (): Promise<void> => {
         if (!isActive()) return;
         let cursor = await deps.readCursor();
         if (!isActive()) return;
@@ -150,9 +160,9 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
             let batch: unknown;
             try {
                 batch = await deps.fetchBatch(cursor, maxVersions);
-            } catch (fetchError) {
+            } catch (error) {
                 if (!isActive()) return;
-                return { fetchError };
+                throw error;
             }
             if (!isActive()) return;
             const checked = inspectPullEnvelope(batch, cursor);
@@ -166,7 +176,6 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
             }
             if (!checked.hasMore) break;
         }
-        return;
     };
 
     const run = (): Promise<void> => {
@@ -180,12 +189,12 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
                 let retriedAfterFailure = false;
                 do {
                     dirty = false;
-                    const failure = await pullLoop();
-                    if (failure) {
+                    try {
+                        await pullLoop();
+                        retriedAfterFailure = false;
+                    } catch (error) {
                         // A newer trigger can arrive before the stale request fails.
-                        if (!dirty || !isActive() || retriedAfterFailure || failure.fetchError instanceof CloudPullAuthError) {
-                            throw failure.fetchError;
-                        }
+                        if (!dirty || !isActive() || retriedAfterFailure || !(error instanceof CloudPullRequestError)) throw error;
                         retriedAfterFailure = true;
                     }
                 } while (dirty && isActive());
