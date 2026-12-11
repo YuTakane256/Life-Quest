@@ -1,7 +1,7 @@
 import { blocksBattleStart } from '@life-quest/core/battleResultRecovery';
 import { battleResultRecovery } from '../platform/battleResultRecovery';
 import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Alert, FlatList, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LAYOUT_TOKENS, type ThemePalette } from '@life-quest/core/designTokens';
 import { TAB_SCREEN_EDGES } from '../theme/layout';
@@ -57,7 +57,7 @@ export default function MapScreen() {
         if (!activeBattle || useMobileGameStore.getState().activeBattle?.actors !== activeBattle.actors) return;
         setExpandedLog(start === null ? null : { actors: activeBattle.actors, start });
     };
-    const { isStarting: busy, startError, startStage, retry: retryStart, clearError: clearStartError } = useBattleStart();
+    const { isStarting: busy, feedback: startFeedback, startStage, retry: retryStart, clearError: clearStartError } = useBattleStart();
     useAutomaticBattle(activeBattle, hasHydrated && !busy);
     const listRef = useRef<FlatList<StageDefinition>>(null);
     const requestedMap = MAP_CONFIG.find((map) => map.id === selectedMapId) ?? MAP_CONFIG[0];
@@ -155,22 +155,9 @@ export default function MapScreen() {
                                 </View>
                             ))}
 
-                            {busy && <Text style={styles.noticeText} accessibilityRole="alert">バトルを開始中…</Text>}
-
-                            {(notice ?? startError) && (
-                                <View style={styles.notice} accessibilityRole="alert">
-                                    <Text style={styles.noticeText}>{notice ?? startError}</Text>
-                                    {startError && (
-                                        <Pressable
-                                            accessibilityRole="button"
-                                            accessibilityLabel="バトル開始を再試行する"
-                                            disabled={busy}
-                                            onPress={() => { setNotice(null); void retryStart(); }}
-                                            style={({ pressed }) => [styles.noticeRetryButton, (pressed || busy) && styles.muted]}
-                                        >
-                                            <Text style={styles.noticeRetryText}>再試行</Text>
-                                        </Pressable>
-                                    )}
+                            {notice && (
+                                <View style={styles.notice}>
+                                    <Text style={styles.noticeText} accessibilityLiveRegion="polite">{notice}</Text>
                                 </View>
                             )}
 
@@ -194,8 +181,40 @@ export default function MapScreen() {
                             onStart={() => void handleStart(item.stage)}
                         />
                     )}
+                    style={styles.list}
                     contentContainerStyle={styles.listContent}
                 />
+                {startFeedback && (
+                    <View style={styles.startFeedbackBar}>
+                        <View style={styles.startFeedbackContent}>
+                            <ScrollView style={styles.startFeedbackScroll} contentContainerStyle={styles.startFeedbackCopy}
+                                alwaysBounceVertical={false}>
+                                <Text style={styles.startFeedbackTitle} accessibilityLiveRegion="polite">
+                                    {startFeedback.phase === 'starting'
+                                        ? `ステージ ${startFeedback.stage} を開始中…`
+                                        : `ステージ ${startFeedback.stage} の開始に失敗`}
+                                </Text>
+                                {startFeedback.phase === 'failed' && (
+                                    <Text style={styles.recoveryMessage}>{startFeedback.message}</Text>
+                                )}
+                            </ScrollView>
+                            {startFeedback.phase === 'failed' && startFeedback.canRetry && (
+                                <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel="バトル開始を再試行する"
+                                    accessibilityHint={`ステージ ${startFeedback.stage}`}
+                                    accessibilityState={{ disabled: recoveryBlocksStart }}
+                                    disabled={recoveryBlocksStart}
+                                    onPress={() => void retryStart()}
+                                    style={({ pressed }) => [styles.recoveryButton, styles.recoveryRetry, styles.startFeedbackRetry,
+                                        (pressed || recoveryBlocksStart) && styles.muted]}
+                                >
+                                    <Text style={[styles.recoveryButtonText, styles.recoveryRetryText]}>再試行</Text>
+                                </Pressable>
+                            )}
+                        </View>
+                    </View>
+                )}
             </SafeAreaView>
         </View>
     );
@@ -205,6 +224,7 @@ function createStyles(palette: ThemePalette) {
     return StyleSheet.create({
         safeArea: { flex: 1, backgroundColor: palette.bg.primary },
         screen: { flex: 1 },
+        list: { flex: 1 },
         loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
         loadingText: { color: palette.text.secondary, fontSize: 14 },
         listContent: { paddingHorizontal: LAYOUT_TOKENS.page.detailHorizontal, paddingTop: LAYOUT_TOKENS.page.top, paddingBottom: 36, width: "100%", maxWidth: LAYOUT_TOKENS.page.maxWidth, alignSelf: "center" },
@@ -225,7 +245,12 @@ function createStyles(palette: ThemePalette) {
         recoveryDiscard: { backgroundColor: palette.bg.card, borderWidth: 1, borderColor: palette.border.default },
         recoveryButtonText: { color: palette.text.primary, fontSize: 12, lineHeight: 18, fontWeight: '800', textAlign: 'center' },
         recoveryRetryText: { color: '#fff' },
-        noticeRetryButton: { alignSelf: 'flex-start', minHeight: 32, paddingHorizontal: 10, borderRadius: 8, justifyContent: 'center', backgroundColor: palette.bg.card, borderWidth: 1, borderColor: palette.border.active },
-        noticeRetryText: { color: palette.text.primary, fontSize: 12, fontWeight: '800' },
+        startFeedbackBar: { maxHeight: '66%', backgroundColor: palette.bg.secondary, borderTopWidth: 1, borderColor: palette.border.default },
+        startFeedbackContent: { width: '100%', maxWidth: LAYOUT_TOKENS.page.maxWidth,
+            alignSelf: 'center', flexShrink: 1, paddingHorizontal: LAYOUT_TOKENS.page.detailHorizontal, paddingVertical: 12, gap: 8 },
+        startFeedbackScroll: { flexGrow: 0, flexShrink: 1 },
+        startFeedbackCopy: { gap: 8 },
+        startFeedbackRetry: { flexShrink: 0 },
+        startFeedbackTitle: { color: palette.text.primary, fontSize: 14, lineHeight: 20, fontWeight: '800' },
     });
 }

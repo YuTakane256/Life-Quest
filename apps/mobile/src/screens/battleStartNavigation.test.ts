@@ -39,18 +39,21 @@ vi.mock('expo-router', () => ({
     useFocusEffect: (callback: () => void | (() => void)) => useEffect(callback, [callback]),
 }));
 vi.mock('react-native', () => {
-    type LayoutStyle = Pick<React.CSSProperties, 'flexDirection' | 'flexWrap'>;
+    type LayoutStyle = Pick<React.CSSProperties, 'flexDirection' | 'flexWrap' | 'maxHeight' | 'flexShrink'>;
     type Props = { children?: ReactNode; accessibilityLabel?: string; onPress?: () => void; disabled?: boolean;
         ref?: React.Ref<HTMLDivElement>; style?: LayoutStyle | (LayoutStyle | false)[] };
     const box = ({ children, accessibilityLabel, ref, style }: Props) => {
-        const { flexDirection, flexWrap } = Array.isArray(style) ? Object.assign({}, ...style) : style ?? {};
-        return createElement('div', { 'aria-label': accessibilityLabel, ref, style: { flexDirection, flexWrap } }, children);
+        const { flexDirection, flexWrap, maxHeight, flexShrink } = Array.isArray(style) ? Object.assign({}, ...style) : style ?? {};
+        return createElement('div', { 'aria-label': accessibilityLabel, ref, style: { flexDirection, flexWrap, maxHeight, flexShrink } }, children);
     };
-    return { View: box, ScrollView: box, Text: ({ children }: Props) => createElement('span', {}, children), Image: () => null,
+    return { View: box, ScrollView: ({ children, style }: Props) => {
+        const { flexShrink } = Array.isArray(style) ? Object.assign({}, ...style) : style ?? {};
+        return createElement('div', { 'data-notice-scroll': true, style: { flexShrink } }, children);
+    }, Text: ({ children }: Props) => createElement('span', {}, children), Image: () => null,
         Pressable: ({ children, accessibilityLabel, onPress, disabled }: Props) => createElement('button', { 'aria-label': accessibilityLabel, onClick: onPress, disabled }, children),
         FlatList: forwardRef(({ data, ListHeaderComponent, renderItem }: { data: unknown[]; ListHeaderComponent: ReactNode; renderItem: (props: { item: unknown }) => ReactNode }, ref) => {
             useImperativeHandle(ref, () => ({ scrollToOffset() {} }));
-            return createElement('div', {}, ListHeaderComponent, ...data.map((item, index) => createElement('div', { key: index }, renderItem({ item }))));
+            return createElement('div', { 'data-stage-list': true }, ListHeaderComponent, ...data.map((item, index) => createElement('div', { key: index }, renderItem({ item }))));
         }),
         StyleSheet: { create: <T,>(value: T) => value },
         useWindowDimensions: () => mocks.dimensions,
@@ -112,6 +115,58 @@ describe('Mobile battle starts through the real root layout and map with a navig
         expect(mocks.start.mock.calls[0][1]).toBe(mocks.start.mock.calls[1][1]);
         expect(useMobileGameStore.getState().activeBattle?.battleAttemptId).toBe('started'); expect(useMobileGameStore.getState().character.totalXp).toBe(0);
     });
+    it('shows which stage is starting and keeps its retry outside the scrollable list', async () => {
+        Object.assign(mocks.dimensions, { width: 320, fontScale: 3.2 });
+        useMobileGameStore.setState({ battleProgress: { battleUnlocked: true, currentStage: 10, maxClearedStage: 10 } });
+        const pending = deferred<unknown>();
+        mocks.start.mockReturnValueOnce(pending.promise);
+        await render();
+        await click('ステージ 10 再挑戦');
+
+        const stageList = host.querySelector('[data-stage-list]')!;
+        expect(host.textContent).toContain('ステージ 10 を開始中…');
+        expect(stageList.textContent).not.toContain('開始中…');
+        expect(button('ステージ 9 再挑戦')?.disabled).toBe(true);
+        await act(async () => pending.reject(new TypeError('response lost')));
+
+        const failedRetry = button(retryLabel)!;
+        expect(failedRetry.parentElement?.textContent).toContain('ステージ 10 の開始に失敗');
+        expect(stageList.contains(failedRetry)).toBe(false);
+        expect(stageList.compareDocumentPosition(failedRetry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(useMobileGameStore.getState().activeBattle).toBeNull();
+
+        await click('古城エリア');
+        expect(button('ステージ 11 スタート')).toBeTruthy();
+        expect(button(retryLabel)?.parentElement?.textContent).toContain('ステージ 10 の開始に失敗');
+        expect(mocks.start).toHaveBeenCalledTimes(1);
+        await click(retryLabel);
+        expect(mocks.start.mock.calls.map(([stage]) => stage)).toEqual([10, 10]);
+        expect(mocks.start.mock.calls[1][1]).toBe(mocks.start.mock.calls[0][1]);
+        expect(useMobileGameStore.getState().activeBattle?.stage).toBe(10);
+        expect(button(retryLabel)).toBeUndefined();
+    });
+
+    it('keeps retry outside the bounded scroll area for a long status on a short screen', async () => {
+        Object.assign(mocks.dimensions, { width: 375, height: 667, fontScale: 3.2 });
+        mocks.auth.mockResolvedValue({ kind: 'unavailable' });
+        await render();
+        await click(startLabel);
+
+        const retry = button(retryLabel)!;
+        const copy = retry.parentElement?.querySelector<HTMLElement>('[data-notice-scroll]');
+        expect(copy?.textContent).toContain('認証状態を確認できません。通信を確認して再試行してください。');
+        expect(copy?.style.flexShrink).toBe('1');
+        expect(copy?.contains(retry)).toBe(false);
+        expect(retry.parentElement?.parentElement?.style.maxHeight).toBe('66%');
+        expect(mocks.start).not.toHaveBeenCalled();
+
+        mocks.auth.mockResolvedValue({ kind: 'authenticated', userId: 'a' });
+        await click(retryLabel);
+        expect(mocks.start).toHaveBeenCalledTimes(1);
+        expect(button(retryLabel)).toBeUndefined();
+        expect(useMobileGameStore.getState().activeBattle?.stage).toBe(1);
+    });
+
     it('keeps a failure received while away and reuses its key after returning', async () => {
         const pending = deferred<unknown>(); mocks.start.mockReturnValueOnce(pending.promise); await render(); await click(startLabel); await render('tasks');
         await act(async () => pending.reject(new TypeError('response lost while away')));
