@@ -210,16 +210,26 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
     };
 }
 
-/** Reconcile missed changes once the SDK joins again after a subscription interruption. */
-export function createRealtimeReconnectHandler(recover: () => void): (status: string) => void {
+/** Reconcile missed changes once Postgres Changes is ready again. */
+export function createRealtimeReconnectHandler(recover: () => void) {
     let interrupted = false;
-    return (status) => {
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-            interrupted = true;
-        } else if (status === 'SUBSCRIBED' && interrupted) {
-            interrupted = false;
-            recover();
-        }
+
+    return {
+        onSubscriptionStatus(status: string): void {
+            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                interrupted = true;
+            }
+        },
+        onSystemStatus(payload: { extension: string; status: string }): void {
+            if (payload.extension !== 'postgres_changes') return;
+            if (payload.status === 'error' || payload.status === 'timeout') {
+                interrupted = true;
+            } else if (payload.status === 'ok' && interrupted) {
+                // SUBSCRIBED can precede the server's Postgres Changes readiness.
+                interrupted = false;
+                recover();
+            }
+        },
     };
 }
 

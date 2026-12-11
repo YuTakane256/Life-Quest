@@ -215,14 +215,16 @@ export function startMobileCloudSync(userId: string): CloudSyncHandle | null {
     });
 
     const onRealtimeChange = (): void => { void recoverConnection().catch(() => undefined); };
+    const realtimeReconnect = createRealtimeReconnectHandler(onRealtimeChange);
     const channel = client
         .channel(`cloud-sync-${userId}`)
+        .on('system', {}, realtimeReconnect.onSystemStatus)
         .on(
             'postgres_changes',
             { event: 'UPDATE', schema: 'public', table: 'sync_versions', filter: `user_id=eq.${userId}` },
             onRealtimeChange,
         )
-        .subscribe(createRealtimeReconnectHandler(onRealtimeChange));
+        .subscribe(realtimeReconnect.onSubscriptionStatus);
 
     const onAppStateChange = (state: AppStateStatus): void => {
         if (!isCurrent()) return;
