@@ -141,7 +141,7 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
     let running: Promise<void> | null = null;
     let dirty = false;
 
-    const pullLoop = async (): Promise<void> => {
+    const pullLoop = async (): Promise<{ fetchError: unknown } | undefined> => {
         if (!isActive()) return;
         let cursor = await deps.readCursor();
         if (!isActive()) return;
@@ -150,9 +150,9 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
             let batch: unknown;
             try {
                 batch = await deps.fetchBatch(cursor, maxVersions);
-            } catch (error) {
+            } catch (fetchError) {
                 if (!isActive()) return;
-                throw error;
+                return { fetchError };
             }
             if (!isActive()) return;
             const checked = inspectPullEnvelope(batch, cursor);
@@ -166,6 +166,7 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
             }
             if (!checked.hasMore) break;
         }
+        return;
     };
 
     const run = (): Promise<void> => {
@@ -176,9 +177,17 @@ export function createCloudPullRunner(deps: CloudPullDeps): CloudPullRunner {
         }
         running = (async () => {
             try {
+                let retriedAfterFailure = false;
                 do {
                     dirty = false;
-                    await pullLoop();
+                    const failure = await pullLoop();
+                    if (failure) {
+                        // A newer trigger can arrive before the stale request fails.
+                        if (!dirty || !isActive() || retriedAfterFailure || failure.fetchError instanceof CloudPullAuthError) {
+                            throw failure.fetchError;
+                        }
+                        retriedAfterFailure = true;
+                    }
                 } while (dirty && isActive());
             } finally {
                 running = null;
