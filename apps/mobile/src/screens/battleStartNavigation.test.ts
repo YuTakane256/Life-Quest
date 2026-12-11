@@ -9,7 +9,7 @@ import MapScreen from './MapScreen';
 import { useMobileGameStore } from '../stores/useMobileGameStore';
 
 const mocks = vi.hoisted(() => ({
-    route: 'map', auth: vi.fn(), start: vi.fn(), resolve: vi.fn(),
+    route: 'map', announce: vi.fn(), auth: vi.fn(), start: vi.fn(), resolve: vi.fn(),
     dimensions: { width: 402, height: 874, fontScale: 1 },
 }));
 vi.mock('../platform/auth', () => ({ getBattleAuthState: mocks.auth, getGameAuthState: mocks.auth,
@@ -57,6 +57,8 @@ vi.mock('react-native', () => {
         }),
         StyleSheet: { create: <T,>(value: T) => value },
         useWindowDimensions: () => mocks.dimensions,
+        AccessibilityInfo: { announceForAccessibility: mocks.announce },
+        Platform: { OS: 'ios' },
         AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     };
 });
@@ -115,6 +117,24 @@ describe('Mobile battle starts through the real root layout and map with a navig
         expect(mocks.start.mock.calls[0][1]).toBe(mocks.start.mock.calls[1][1]);
         expect(useMobileGameStore.getState().activeBattle?.battleAttemptId).toBe('started'); expect(useMobileGameStore.getState().character.totalXp).toBe(0);
     });
+    it('announces a start failure with the stage and its retry action, once per failure', async () => {
+        mocks.start.mockRejectedValueOnce(new TypeError('response lost'));
+        await render();
+        await click(startLabel);
+
+        const announcement = 'ステージ 1 の開始に失敗。通信を確認して、もう一度お試しください。画面下の「再試行」でやり直せます。';
+        expect(mocks.announce).toHaveBeenCalledExactlyOnceWith(announcement);
+        await render('tasks');
+        await render();
+        expect(mocks.announce).toHaveBeenCalledTimes(1);
+
+        mocks.start.mockRejectedValueOnce(new TypeError('retry lost'));
+        await click(retryLabel);
+        expect(mocks.announce.mock.calls).toEqual([[announcement], [announcement]]);
+        await click(retryLabel);
+        expect(mocks.announce).toHaveBeenCalledTimes(2);
+    });
+
     it('shows which stage is starting and keeps its retry outside the scrollable list', async () => {
         Object.assign(mocks.dimensions, { width: 320, fontScale: 3.2 });
         useMobileGameStore.setState({ battleProgress: { battleUnlocked: true, currentStage: 10, maxClearedStage: 10 } });

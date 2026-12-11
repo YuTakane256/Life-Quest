@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RootModal } from './RootModal';
 import { getPasswordRecoveryState, subscribePasswordRecoveryState } from '../platform/auth';
 import { getMobileCloudRecoveryState, subscribeMobileCloudRecovery } from '../platform/cloudSessionRecovery';
 import {
@@ -16,7 +17,7 @@ export function CloudSessionRecoveryGate() {
     const { palette } = usePalette();
 
     if (storage !== 'ready') {
-        return <Modal visible animationType="none" onRequestClose={() => {}}>
+        return <RootModal visible animationType="none" onRequestClose={() => {}}>
             <ScrollView contentContainerStyle={[styles.storage, { backgroundColor: palette.bg.primary }]}>
                 <Text accessibilityRole="header" style={[styles.title, { color: palette.text.primary }]}>
                     ログイン情報を確認できません
@@ -35,19 +36,19 @@ export function CloudSessionRecoveryGate() {
                         <Text style={styles.retryText}>再確認する</Text>
                     </Pressable>}
             </ScrollView>
-        </Modal>;
+        </RootModal>;
     }
 
     // On iOS, leaving the startup modal mounted can swallow touches after it closes.
     if (state === 'ready') return null;
 
-    return <Modal visible animationType="none" onRequestClose={() => {}}>
+    return <RootModal visible animationType="none" onRequestClose={() => {}}>
         {state === 'checking' && passwordRecovery === 'idle'
             ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
                 <ActivityIndicator /><Text>アカウントを確認しています</Text>
             </View>
             : <SettingsScreen recoveryOnly />}
-    </Modal>;
+    </RootModal>;
 }
 
 const styles = StyleSheet.create({
