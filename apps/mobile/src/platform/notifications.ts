@@ -27,9 +27,17 @@ import { useMobileSettingsStore } from '../stores/useMobileSettingsStore';
 import { useMobileTaskStore } from '../stores/useMobileTaskStore';
 import { captureTaskEdit } from '@life-quest/core/tasks';
 import { createNotificationCheckGate } from '@life-quest/core/notificationCheckScope';
-import { waitForAuthLifecycleSettled } from '@life-quest/core/authLifecycle';
+import { captureAuthSessionGuard, waitForAuthLifecycleSettled } from '@life-quest/core/authLifecycle';
+import { getMobileCloudRecoveryState, subscribeMobileCloudRecovery } from './cloudSessionRecovery';
+import { getSecureSessionStorageState, subscribeSecureSessionStorage } from './secureSessionStorage';
 
 const checks = createNotificationCheckGate();
+
+interface PendingNotificationDelivery {
+    isCurrentSession: () => boolean;
+    result: Promise<boolean>;
+}
+const pendingDeliveries = new Map<string, PendingNotificationDelivery>();
 
 /** フォアグラウンドでも通知バナーを表示する（既定は非表示）。起動時に一度呼ぶ。 */
 export function configureNotificationHandler(): void {
@@ -66,7 +74,7 @@ async function hasNotificationPermission(): Promise<boolean> {
     }
 }
 
-async function presentNotification(content: NotificationContent): Promise<boolean> {
+async function scheduleNotification(content: NotificationContent): Promise<boolean> {
     try {
         await Notifications.scheduleNotificationAsync({
             identifier: content.tag, // 同一タグは上書きされ、重複表示を防ぐ
@@ -80,6 +88,25 @@ async function presentNotification(content: NotificationContent): Promise<boolea
     }
 }
 
+async function presentNotification(
+    content: NotificationContent, pendingAtTrigger: ReadonlyMap<string, PendingNotificationDelivery>,
+): Promise<boolean> {
+    const key = JSON.stringify([content.tag, content.title, content.body]);
+    const existing = pendingDeliveries.get(key) ?? pendingAtTrigger.get(key);
+    if (existing?.isCurrentSession()) return existing.result;
+
+    const delivery = {
+        isCurrentSession: captureAuthSessionGuard(),
+        result: scheduleNotification(content),
+    };
+    pendingDeliveries.set(key, delivery);
+    try {
+        return await delivery.result;
+    } finally {
+        if (pendingDeliveries.get(key) === delivery) pendingDeliveries.delete(key);
+    }
+}
+
 /** 指定日に未完了の習慣の件数を返す（Web countIncompleteHabits と同一計算）。 */
 function countIncompleteHabits(date: string): number {
     const { habits, records } = useMobileHabitStore.getState();
@@ -88,20 +115,45 @@ function countIncompleteHabits(date: string): number {
     ).length;
 }
 
-function areNotificationStoresReady(): boolean {
+function isMobileNotificationReady(): boolean {
     const settings = useMobileSettingsStore.getState();
     return settings.notificationsEnabled && settings.hasHydrated
-        && useMobileTaskStore.getState().hasHydrated && useMobileHabitStore.getState().hasHydrated;
+        && useMobileTaskStore.getState().hasHydrated && useMobileHabitStore.getState().hasHydrated
+        && getMobileCloudRecoveryState() === 'ready' && getSecureSessionStorageState() === 'ready';
+}
+
+function subscribeNotificationReadiness(onChange: () => void): () => void {
+    const unsubscribeSettings = useMobileSettingsStore.subscribe((state, previous) => {
+        if (state.hasHydrated !== previous.hasHydrated || state.notificationsEnabled !== previous.notificationsEnabled) {
+            onChange();
+        }
+    });
+    const unsubscribeTasks = useMobileTaskStore.subscribe((state, previous) => {
+        if (state.hasHydrated !== previous.hasHydrated) onChange();
+    });
+    const unsubscribeHabits = useMobileHabitStore.subscribe((state, previous) => {
+        if (state.hasHydrated !== previous.hasHydrated) onChange();
+    });
+    const unsubscribeOwner = subscribeMobileCloudRecovery(onChange);
+    const unsubscribeStorage = subscribeSecureSessionStorage(onChange);
+
+    return () => {
+        unsubscribeSettings();
+        unsubscribeTasks();
+        unsubscribeHabits();
+        unsubscribeOwner();
+        unsubscribeStorage();
+    };
 }
 
 /** 通知すべき条件をチェックして、該当すれば通知を出す。 */
-export async function runMobileNotificationChecks(): Promise<void> {
+export async function runMobileNotificationChecks(
+    pendingAtTrigger: ReadonlyMap<string, PendingNotificationDelivery> = new Map(pendingDeliveries),
+): Promise<void> {
     const check = checks.begin(
-        () => areNotificationStoresReady() && AppState.currentState === 'active',
+        () => isMobileNotificationReady() && AppState.currentState === 'active',
         (invalidate) => {
-            const unsubscribe = useMobileSettingsStore.subscribe((state, before) => {
-                if (state.notificationsEnabled !== before.notificationsEnabled || state.hasHydrated !== before.hasHydrated) invalidate();
-            });
+            const unsubscribe = subscribeNotificationReadiness(invalidate);
             const subscription = AppState.addEventListener('change', (state) => { if (state !== 'active') invalidate(); });
             return () => { unsubscribe(); subscription.remove(); };
         },
@@ -135,7 +187,7 @@ export async function runMobileNotificationChecks(): Promise<void> {
             };
             if (!check.isCurrent()) return;
             if (!canSend()) continue;
-            const delivered = await presentNotification(buildTaskDeadlineNotification(task));
+            const delivered = await presentNotification(buildTaskDeadlineNotification(task), pendingAtTrigger);
             if (delivered && canSend()) useMobileSettingsStore.getState().markTaskNotified(task.id);
         }
 
@@ -163,7 +215,7 @@ export async function runMobileNotificationChecks(): Promise<void> {
                     && shouldSendHabitReminder({ today, lastReminderDate: useMobileSettingsStore.getState().lastHabitReminderDate, currentHour: getJstHour(), reminderHour: hour });
                 if (!canSend()) return;
                 const delivered = await presentNotification(
-                    buildHabitReminderNotification(incompleteCount, today)
+                    buildHabitReminderNotification(incompleteCount, today), pendingAtTrigger,
                 );
                 if (delivered && canSend()) useMobileSettingsStore.getState().markHabitReminded(today);
             }
@@ -175,34 +227,26 @@ export async function runMobileNotificationChecks(): Promise<void> {
 
 /**
  * 通知チェックの定期実行を開始する。アプリ起動時に一度だけ呼ぶ。
- * 起動時、保存データの復元完了時、通知ON時、前景復帰時、一定間隔でチェックする。
+ * 起動時、保存データの復元・利用者確認・通知ONが揃った時、前景復帰時、一定間隔でチェックする。
  * 戻り値で解除できる。
  */
 export function registerNotificationChecks(): () => void {
     configureNotificationHandler();
     let stopped = false;
-    const check = (): void => {
-        if (!stopped) void runMobileNotificationChecks();
+    const check = (pendingAtTrigger?: ReadonlyMap<string, PendingNotificationDelivery>): void => {
+        if (!stopped) void runMobileNotificationChecks(pendingAtTrigger);
     };
 
-    let ready = areNotificationStoresReady();
-    const onStoreChange = (): void => {
+    let ready = isMobileNotificationReady();
+    const unsubscribeReadiness = subscribeNotificationReadiness(() => {
         const wasReady = ready;
-        ready = areNotificationStoresReady();
-        if (!ready && wasReady) checks.cancel();
-        // Zustandの購読通知が終わってから、新しいチェックの無効化リスナーを登録する。
-        if (ready && !wasReady) queueMicrotask(check);
-    };
-    const unsubscribeSettings = useMobileSettingsStore.subscribe((state, previous) => {
-        if (state.hasHydrated !== previous.hasHydrated || state.notificationsEnabled !== previous.notificationsEnabled) {
-            onStoreChange();
+        ready = isMobileNotificationReady();
+        if (ready && !wasReady) {
+            // 既存のOS送信は、次の許可確認中に完了しても同じセッションで共有する。
+            const pendingAtTrigger = new Map(pendingDeliveries);
+            // Zustandの購読通知が終わってから、新しいチェックの無効化リスナーを登録する。
+            queueMicrotask(() => check(pendingAtTrigger));
         }
-    });
-    const unsubscribeTasks = useMobileTaskStore.subscribe((state, previous) => {
-        if (state.hasHydrated !== previous.hasHydrated) onStoreChange();
-    });
-    const unsubscribeHabits = useMobileHabitStore.subscribe((state, previous) => {
-        if (state.hasHydrated !== previous.hasHydrated) onStoreChange();
     });
 
     check();
@@ -217,8 +261,6 @@ export function registerNotificationChecks(): () => void {
         checks.cancel();
         clearInterval(interval);
         subscription.remove();
-        unsubscribeSettings();
-        unsubscribeTasks();
-        unsubscribeHabits();
+        unsubscribeReadiness();
     };
 }
