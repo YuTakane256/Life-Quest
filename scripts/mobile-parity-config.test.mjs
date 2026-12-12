@@ -203,6 +203,8 @@ if (args[0] === 'prebuild') {
         "/*\napplicationId 'com.yutakane.lifequest.parity'\n*/\napplicationId 'com.yutakane.lifequest'",
         "applicationId 'com.yutakane.lifequest.parity'\napplicationId 'com.yutakane.lifequest'",
         "applicationId 'com.yutakane.lifequest.parity'\napplicationIdSuffix '.other'",
+        "applicationId 'com.yutakane.lifequest.parity'\nsetApplicationId('com.yutakane.lifequest')",
+        "applicationId 'com.yutakane.lifequest.parity'\nsetApplicationIdSuffix('.other')",
     ])('rejects commented or conflicting native application IDs', (gradle) => {
         const { status, calls, preserved } = launch({ existing: 'com.yutakane.lifequest', gradle });
         expect(status).toBe(1);

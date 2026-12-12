@@ -52,7 +52,8 @@ async function main() {
         const contents = gradle.contents.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
         const ids = contents.match(/\bapplicationId\b/g);
         const id = contents.match(/^[ \t]*applicationId(?:[ \t]*=[ \t]*|[ \t]+)['"]([^'"\r\n]+)['"][ \t]*;?[ \t]*(?:\/\/[^\r\n]*)?$/m)?.[1];
-        if (ids?.length !== 1 || id !== appId || /\bapplicationIdSuffix\b/.test(contents)
+        const overrides = /\b(?:applicationIdSuffix|setApplicationId|setApplicationIdSuffix)\b/.test(contents);
+        if (ids?.length !== 1 || id !== appId || overrides
             || await AndroidConfig.Package.getApplicationIdAsync(project) !== id) {
             throw new Error('Expected the single parity application ID');
         }
