@@ -3,6 +3,7 @@ import { notifyLogin, notifyLogout, registerAuthLifecycleHooks, resetAuthLifecyc
 import { createTask, type Task } from '@life-quest/core/tasks';
 import { runNotificationChecks, cancelNotificationChecks } from './notifications';
 import { runMobileNotificationChecks, registerNotificationChecks } from '../../apps/mobile/src/platform/notifications';
+import { finishMobileCloudSessionCheck } from '../../apps/mobile/src/platform/cloudSessionRecovery';
 import { useNotificationStore } from '../stores/useNotificationStore';
 import { useTaskStore } from '../stores/useTaskStore';
 import { useHabitStore } from '../stores/useHabitStore';
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({ permission: vi.fn(), nativeDelivery: vi.fn(), 
     state: 'active', listeners: new Set<(state: string) => void>(),
 }));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) } }));
+vi.mock('expo-secure-store', () => ({}));
 vi.mock('react-native', () => ({ AppState: {
     get currentState() { return mocks.state; },
     addEventListener: (_type: string, callback: (state: string) => void) => { mocks.listeners.add(callback); return { remove: () => mocks.listeners.delete(callback) }; },
@@ -25,7 +27,7 @@ const task = (id = 'one'): Task => createTask({ id, name: `Task ${id}`, dueDate:
 const habit = { id: 'habit', name: '読書', categoryId: 'study', createdAt: '2026-10-20T00:00:00Z' };
 let visibility = 'visible';
 beforeEach(async () => {
-    resetAuthLifecycleHooks(); await notifyLogin('a'); vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-21T21:00:00+09:00'));
+    resetAuthLifecycleHooks(); await notifyLogin('a'); finishMobileCloudSessionCheck(); vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-21T21:00:00+09:00'));
     mocks.state = 'active'; visibility = 'visible'; mocks.listeners.clear();
     mocks.permission.mockReset().mockResolvedValue({ granted: true }); mocks.nativeDelivery.mockReset().mockResolvedValue('fixture'); mocks.webDelivery.mockReset().mockResolvedValue(undefined);
     mocks.registration.mockReset().mockResolvedValue({ showNotification: mocks.webDelivery });
