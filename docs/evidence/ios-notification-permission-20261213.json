@@ -23,7 +23,7 @@
     "task_ids_preserved": true,
     "previous_task_records_before": 1,
     "previous_task_records_after": 1,
-    "previous_task_delivery_time_unchanged": true,
+    "previous_task_notification_creation_time_unchanged": true,
     "new_task_records_before": 0,
     "new_task_records_after": 1,
     "both_tasks_recorded_in_app": true
