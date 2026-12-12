@@ -84,18 +84,30 @@ describe('Android parity launcher', () => {
     const rootPackage = require('../package.json');
     const mobilePackage = require('../apps/mobile/package.json');
 
-    function writeNativeProject(path, appId) {
+    function writeNativeProject(path, appId, scheme = 'lifequest-parity') {
         const android = join(path, 'android');
         const main = join(android, 'app', 'src', 'main');
         mkdirSync(join(main, 'java', 'fixture'), { recursive: true });
         writeFileSync(join(android, 'build.gradle'), '// fixture');
         writeFileSync(join(android, 'app', 'build.gradle'), `applicationId '${appId}'
 `);
-        writeFileSync(join(main, 'AndroidManifest.xml'), '<manifest />');
+        writeFileSync(join(main, 'AndroidManifest.xml'), `
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <application>
+                    <activity android:launchMode="singleTask">
+                        <intent-filter>
+                            <action android:name="android.intent.action.VIEW" />
+                            <category android:name="android.intent.category.DEFAULT" />
+                            <category android:name="android.intent.category.BROWSABLE" />
+                            <data android:scheme="${scheme}" />
+                        </intent-filter>
+                    </activity>
+                </application>
+            </manifest>`);
         writeFileSync(join(main, 'java', 'fixture', 'MainApplication.kt'), 'package fixture');
     }
 
-    function launch({ prebuildExit = 0, existing } = {}) {
+    function launch({ prebuildExit = 0, existing, gradle, scheme } = {}) {
         const root = mkdtempSync(join(tmpdir(), 'life-quest-android-launch-'));
         const mobile = join(root, 'apps', 'mobile');
         const expo = join(root, 'node_modules', 'expo');
@@ -110,7 +122,8 @@ describe('Android parity launcher', () => {
             writeNativeProject(nativeFixture, 'com.yutakane.lifequest.parity');
             const marker = join(mobile, 'android', 'local-change.txt');
             if (existing === 'incomplete') mkdirSync(join(mobile, 'android'));
-            else if (existing) writeNativeProject(mobile, existing);
+            else if (existing) writeNativeProject(mobile, existing, scheme);
+            if (gradle) writeFileSync(join(mobile, 'android', 'app', 'build.gradle'), gradle);
             if (existing) writeFileSync(marker, 'local change');
             writeFileSync(join(root, 'package.json'), JSON.stringify(rootPackage));
             writeFileSync(join(mobile, 'package.json'), JSON.stringify(mobilePackage));
@@ -126,6 +139,7 @@ console.log('ANDROID_PROBE ' + JSON.stringify({
     profile: env.LIFE_QUEST_PARITY_PROFILE,
     url: env.EXPO_PUBLIC_SUPABASE_URL,
     key: env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+    metroPort: env.RCT_METRO_PORT,
 }));
 if (args[0] === 'prebuild') {
     if (${prebuildExit}) process.exit(${prebuildExit});
@@ -145,6 +159,7 @@ if (args[0] === 'prebuild') {
                     EXPO_PUBLIC_SUPABASE_URL: 'https://example.invalid',
                     EXPO_PUBLIC_SUPABASE_ANON_KEY: 'placeholder',
                     EXPO_NO_DOTENV: '0',
+                    RCT_METRO_PORT: '8081',
                 },
             });
             if (result.error) throw result.error;
@@ -165,7 +180,7 @@ if (args[0] === 'prebuild') {
             ['run:android', '--port', '0', '--device', 'Pixel QA'],
         ]);
         for (const call of calls) {
-            expect(call).toMatchObject({ variant: 'parity', dotenvDisabled: '1', capture: '', profile: '', url: '', key: '' });
+            expect(call).toMatchObject({ variant: 'parity', dotenvDisabled: '1', capture: '', profile: '', url: '', key: '', metroPort: '8181' });
         }
     });
 
@@ -179,6 +194,26 @@ if (args[0] === 'prebuild') {
         const { status, calls, preserved } = launch({ existing: 'com.yutakane.lifequest.parity' });
         expect(status).toBe(0);
         expect(calls.map(({ args }) => args[0])).toEqual(['run:android']);
+        expect(preserved).toBe(true);
+    });
+
+    it.each([
+        "// applicationId 'com.yutakane.lifequest.parity'\napplicationId 'com.yutakane.lifequest'",
+        "// applicationId 'com.yutakane.lifequest'\napplicationId 'com.yutakane.lifequest.parity'",
+        "/*\napplicationId 'com.yutakane.lifequest.parity'\n*/\napplicationId 'com.yutakane.lifequest'",
+        "applicationId 'com.yutakane.lifequest.parity'\napplicationId 'com.yutakane.lifequest'",
+        "applicationId 'com.yutakane.lifequest.parity'\napplicationIdSuffix '.other'",
+    ])('rejects commented or conflicting native application IDs', (gradle) => {
+        const { status, calls, preserved } = launch({ existing: 'com.yutakane.lifequest', gradle });
+        expect(status).toBe(1);
+        expect(calls).toEqual([]);
+        expect(preserved).toBe(true);
+    });
+
+    it('rejects a parity package with the regular native URL scheme', () => {
+        const { status, calls, preserved } = launch({ existing: 'com.yutakane.lifequest.parity', scheme: 'lifequest' });
+        expect(status).toBe(1);
+        expect(calls).toEqual([]);
         expect(preserved).toBe(true);
     });
 

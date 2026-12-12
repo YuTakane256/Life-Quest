@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
-import { access } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +18,8 @@ const environment = {
     LIFE_QUEST_PARITY_PROFILE: '',
     EXPO_PUBLIC_SUPABASE_URL: '',
     EXPO_PUBLIC_SUPABASE_ANON_KEY: '',
+    // Keep the free-port search away from the usual Web/iOS/Android Metro on 8081.
+    RCT_METRO_PORT: '8181',
 };
 
 function expo(args) {
@@ -37,16 +38,28 @@ async function main() {
     // Expo can delete an incomplete native project before building. Only pass
     // a complete parity project to it and leave other local projects untouched.
     try {
-        if (!lstatSync(join(project, 'android')).isDirectory()
-            || await AndroidConfig.Package.getApplicationIdAsync(project) !== appId) {
-            throw new Error('Expected the parity application ID');
-        }
+        if (!lstatSync(join(project, 'android')).isDirectory()) throw new Error('Expected an Android directory');
         const paths = AndroidConfig.Paths;
-        await Promise.all([
+        const [gradle, manifest] = await Promise.all([
+            paths.getAppBuildGradleAsync(project),
+            paths.getAndroidManifestAsync(project).then((path) => AndroidConfig.Manifest.readAndroidManifestAsync(path)),
             paths.getProjectBuildGradleAsync(project),
             paths.getMainApplicationAsync(project),
-            paths.getAndroidManifestAsync(project).then((manifest) => access(manifest)),
         ]);
+
+        // Expo's application ID reader also matches commented declarations.
+        // Accept the single literal declaration used by generated Expo projects.
+        const contents = gradle.contents.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+        const ids = contents.match(/\bapplicationId\b/g);
+        const id = contents.match(/^[ \t]*applicationId(?:[ \t]*=[ \t]*|[ \t]+)['"]([^'"\r\n]+)['"][ \t]*;?[ \t]*(?:\/\/[^\r\n]*)?$/m)?.[1];
+        if (ids?.length !== 1 || id !== appId || /\bapplicationIdSuffix\b/.test(contents)
+            || await AndroidConfig.Package.getApplicationIdAsync(project) !== id) {
+            throw new Error('Expected the single parity application ID');
+        }
+        const schemes = AndroidConfig.Scheme.getSchemesFromManifest(manifest);
+        if (!schemes.includes('lifequest-parity') || schemes.includes('lifequest') || schemes.includes('lifequest-preview')) {
+            throw new Error('Expected the parity URL scheme');
+        }
     } catch {
         throw new Error('apps/mobile/android が検証版のAndroidプロジェクトではありません。既存のフォルダを保持したまま、Androidプロジェクトのない別の作業ツリーで実行してください。');
     }
