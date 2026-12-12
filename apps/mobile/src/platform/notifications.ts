@@ -33,11 +33,12 @@ import { getSecureSessionStorageState, subscribeSecureSessionStorage } from './s
 
 const checks = createNotificationCheckGate();
 
-interface PendingNotificationDelivery {
+interface NotificationDelivery {
+    content: NotificationContent;
     isCurrentSession: () => boolean;
     result: Promise<boolean>;
 }
-const pendingDeliveries = new Map<string, PendingNotificationDelivery>();
+const unrecordedDeliveries = new Map<string, NotificationDelivery>();
 
 /** フォアグラウンドでも通知バナーを表示する（既定は非表示）。起動時に一度呼ぶ。 */
 export function configureNotificationHandler(): void {
@@ -77,7 +78,7 @@ async function hasNotificationPermission(): Promise<boolean> {
 async function scheduleNotification(content: NotificationContent): Promise<boolean> {
     try {
         await Notifications.scheduleNotificationAsync({
-            identifier: content.tag, // 同一タグは上書きされ、重複表示を防ぐ
+            identifier: content.tag,
             content: { title: content.title, body: content.body },
             trigger: null, // 即時表示
         });
@@ -89,22 +90,20 @@ async function scheduleNotification(content: NotificationContent): Promise<boole
 }
 
 async function presentNotification(
-    content: NotificationContent, pendingAtTrigger: ReadonlyMap<string, PendingNotificationDelivery>,
-): Promise<boolean> {
-    const key = JSON.stringify([content.tag, content.title, content.body]);
-    const existing = pendingDeliveries.get(key) ?? pendingAtTrigger.get(key);
-    if (existing?.isCurrentSession()) return existing.result;
-
-    const delivery = {
-        isCurrentSession: captureAuthSessionGuard(),
-        result: scheduleNotification(content),
-    };
-    pendingDeliveries.set(key, delivery);
-    try {
-        return await delivery.result;
-    } finally {
-        if (pendingDeliveries.get(key) === delivery) pendingDeliveries.delete(key);
+    content: NotificationContent, canRecord: () => boolean, record: () => void,
+): Promise<void> {
+    let delivery = unrecordedDeliveries.get(content.tag);
+    if (!delivery?.isCurrentSession() || delivery.content.title !== content.title || delivery.content.body !== content.body) {
+        delivery = { content, isCurrentSession: captureAuthSessionGuard(), result: scheduleNotification(content) };
+        unrecordedDeliveries.set(content.tag, delivery);
     }
+
+    if (await delivery.result) {
+        // OSには渡せても、設定や画面の状態が変わったら、次の有効な確認まで記録を保留する。
+        if (!canRecord()) return;
+        record();
+    }
+    if (unrecordedDeliveries.get(content.tag) === delivery) unrecordedDeliveries.delete(content.tag);
 }
 
 /** 指定日に未完了の習慣の件数を返す（Web countIncompleteHabits と同一計算）。 */
@@ -147,9 +146,7 @@ function subscribeNotificationReadiness(onChange: () => void): () => void {
 }
 
 /** 通知すべき条件をチェックして、該当すれば通知を出す。 */
-export async function runMobileNotificationChecks(
-    pendingAtTrigger: ReadonlyMap<string, PendingNotificationDelivery> = new Map(pendingDeliveries),
-): Promise<void> {
+export async function runMobileNotificationChecks(): Promise<void> {
     const check = checks.begin(
         () => isMobileNotificationReady() && AppState.currentState === 'active',
         (invalidate) => {
@@ -176,8 +173,16 @@ export async function runMobileNotificationChecks(
         const dueSoonTasks = selectDueSoonTasks(tasks, {
             nowMs: Date.now(),
             notifiedTaskIds: useMobileSettingsStore.getState().notifiedTaskIds,
-        });
-        for (const task of dueSoonTasks) {
+        }).map((task) => ({ task, content: buildTaskDeadlineNotification(task) }));
+        if (unrecordedDeliveries.size > 0) {
+            const currentTags = new Set(dueSoonTasks.map(({ content }) => content.tag));
+            currentTags.add(buildHabitReminderNotification(0, getTodayJst()).tag);
+            for (const [tag, delivery] of unrecordedDeliveries) {
+                if (!currentTags.has(tag) || !delivery.isCurrentSession()) unrecordedDeliveries.delete(tag);
+            }
+        }
+
+        for (const { task, content } of dueSoonTasks) {
             const accepts = captureTaskEdit(task);
             const canSend = () => {
                 const latest = useMobileTaskStore.getState().tasks.find((candidate) => candidate.id === task.id);
@@ -187,8 +192,7 @@ export async function runMobileNotificationChecks(
             };
             if (!check.isCurrent()) return;
             if (!canSend()) continue;
-            const delivered = await presentNotification(buildTaskDeadlineNotification(task), pendingAtTrigger);
-            if (delivered && canSend()) useMobileSettingsStore.getState().markTaskNotified(task.id);
+            await presentNotification(content, canSend, () => useMobileSettingsStore.getState().markTaskNotified(task.id));
         }
 
         // ── 習慣リマインダー（指定時刻以降、未完了の習慣がある、本日未通知）──
@@ -214,10 +218,8 @@ export async function runMobileNotificationChecks(
                     && useMobileSettingsStore.getState().habitReminderHour === hour
                     && shouldSendHabitReminder({ today, lastReminderDate: useMobileSettingsStore.getState().lastHabitReminderDate, currentHour: getJstHour(), reminderHour: hour });
                 if (!canSend()) return;
-                const delivered = await presentNotification(
-                    buildHabitReminderNotification(incompleteCount, today), pendingAtTrigger,
-                );
-                if (delivered && canSend()) useMobileSettingsStore.getState().markHabitReminded(today);
+                await presentNotification(buildHabitReminderNotification(incompleteCount, today), canSend,
+                    () => useMobileSettingsStore.getState().markHabitReminded(today));
             }
         }
     } finally {
@@ -233,20 +235,16 @@ export async function runMobileNotificationChecks(
 export function registerNotificationChecks(): () => void {
     configureNotificationHandler();
     let stopped = false;
-    const check = (pendingAtTrigger?: ReadonlyMap<string, PendingNotificationDelivery>): void => {
-        if (!stopped) void runMobileNotificationChecks(pendingAtTrigger);
+    const check = (): void => {
+        if (!stopped) void runMobileNotificationChecks();
     };
 
     let ready = isMobileNotificationReady();
     const unsubscribeReadiness = subscribeNotificationReadiness(() => {
         const wasReady = ready;
         ready = isMobileNotificationReady();
-        if (ready && !wasReady) {
-            // 既存のOS送信は、次の許可確認中に完了しても同じセッションで共有する。
-            const pendingAtTrigger = new Map(pendingDeliveries);
-            // Zustandの購読通知が終わってから、新しいチェックの無効化リスナーを登録する。
-            queueMicrotask(() => check(pendingAtTrigger));
-        }
+        // Zustandの購読通知が終わってから、新しいチェックの無効化リスナーを登録する。
+        if (ready && !wasReady) queueMicrotask(check);
     });
 
     check();

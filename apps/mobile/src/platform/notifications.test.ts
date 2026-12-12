@@ -14,8 +14,15 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 
 vi.mock('expo-secure-store', () => ({ getItemAsync: vi.fn() }));
 
+const appStateListeners = vi.hoisted(() => new Set<(state: string) => void>());
 vi.mock('react-native', () => ({
-    AppState: { currentState: 'active', addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
+    AppState: {
+        currentState: 'active',
+        addEventListener: vi.fn((_event: string, listener: (state: string) => void) => {
+            appStateListeners.add(listener);
+            return { remove: () => appStateListeners.delete(listener) };
+        }),
+    },
 }));
 
 interface MockNotificationRequest {
@@ -178,6 +185,35 @@ describe('runMobileNotificationChecks', () => {
         expect(useMobileSettingsStore.getState().notifiedTaskIds).toEqual([]);
 
         resolvePermissions({ granted: true, canAskAgain: true });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+        expect(useMobileSettingsStore.getState().notifiedTaskIds).toEqual(['due']);
+    });
+
+    it.each(['再有効化前', '前景復帰前'])('%sに届いたOSの成功応答を利用して通知を再送しない', async (timing) => {
+        let completeDelivery!: (identifier: string) => void;
+        scheduleNotificationAsync.mockReturnValueOnce(new Promise((resolve) => { completeDelivery = resolve; }));
+        useMobileTaskStore.setState({ tasks: [makeTask('due', { dueDate: '2026-07-13' })] });
+        unregister = registerNotificationChecks();
+        await vi.advanceTimersByTimeAsync(0);
+
+        useMobileSettingsStore.getState().setNotificationsEnabled(false);
+        if (timing === '前景復帰前') {
+            AppState.currentState = 'background';
+            appStateListeners.forEach((listener) => listener('background'));
+            useMobileSettingsStore.getState().setNotificationsEnabled(true);
+        }
+        completeDelivery('task-deadline-due');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+        expect(useMobileSettingsStore.getState().notifiedTaskIds).toEqual([]);
+
+        if (timing === '再有効化前') {
+            useMobileSettingsStore.getState().setNotificationsEnabled(true);
+        } else {
+            AppState.currentState = 'active';
+            appStateListeners.forEach((listener) => listener('active'));
+        }
         await vi.advanceTimersByTimeAsync(0);
         expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
         expect(useMobileSettingsStore.getState().notifiedTaskIds).toEqual(['due']);
