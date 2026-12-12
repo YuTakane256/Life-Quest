@@ -1,0 +1,25 @@
+appId: com.yutakane.lifequest.parity
+name: Android anonymous checks after a process restart
+---
+- extendedWaitUntil:
+    visible: "新しいタスクを追加"
+    timeout: 60000
+- assertNotVisible: "ログインボーナスを閉じる"
+- tapOn: "タスクを検索"
+- inputText: "${SMOKE_TASK}"
+- pressKey: enter
+- scrollUntilVisible:
+    element: "完了タスク .*"
+    direction: DOWN
+- tapOn: "完了タスク .*"
+- extendedWaitUntil:
+    visible: "${SMOKE_TASK}を未完了にする"
+    timeout: 10000
+- tapOn: "習慣"
+- tapOn:
+    text: "カテゴリ: その他"
+    optional: true
+- scrollUntilVisible:
+    element: "${SMOKE_HABIT}を未達成にする"
+    direction: DOWN
+    timeout: 10000

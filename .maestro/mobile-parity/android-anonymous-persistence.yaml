@@ -1,9 +1,6 @@
 appId: com.yutakane.lifequest.parity
-name: Android anonymous task and habit persistence
+name: Android anonymous task and habit operations
 ---
-- launchApp:
-    clearState: false
-- openLink: "${ANDROID_PARITY_URL}"
 - extendedWaitUntil:
     visible: "ログインボーナスを閉じる|新しいタスクを追加"
     timeout: 60000
@@ -15,11 +12,17 @@ name: Android anonymous task and habit persistence
 - tapOn: "新しいタスクを追加"
 - tapOn: "タスク名"
 - inputText: "${SMOKE_TASK}"
-- hideKeyboard
+- pressKey: enter
 - scrollUntilVisible:
     element: "追加"
     direction: DOWN
 - tapOn: "追加"
+- scrollUntilVisible:
+    element: "タスクを検索"
+    direction: UP
+- tapOn: "タスクを検索"
+- inputText: "${SMOKE_TASK}"
+- pressKey: enter
 - extendedWaitUntil:
     visible: "${SMOKE_TASK}を完了にする"
     timeout: 10000
@@ -32,13 +35,20 @@ name: Android anonymous task and habit persistence
 - tapOn: "新しい習慣を追加"
 - tapOn: "習慣名"
 - inputText: "${SMOKE_HABIT}"
-- hideKeyboard
+- pressKey: enter
 - scrollUntilVisible:
     element: "追加"
     direction: DOWN
 - tapOn: "追加"
-- extendedWaitUntil:
-    visible: "${SMOKE_HABIT}を達成にする"
+- scrollUntilVisible:
+    element: "新しい習慣を追加"
+    direction: UP
+- tapOn:
+    text: "カテゴリ: その他"
+    optional: true
+- scrollUntilVisible:
+    element: "${SMOKE_HABIT}を達成にする"
+    direction: DOWN
     timeout: 10000
 - tapOn: "${SMOKE_HABIT}を達成にする"
 - tapOn: "習慣メモをスキップ"
@@ -52,20 +62,3 @@ name: Android anonymous task and habit persistence
 - assertVisible: "プロフィールを編集"
 - tapOn: "設定"
 - assertVisible: "アカウント"
-
-- stopApp
-- launchApp:
-    clearState: false
-- openLink: "${ANDROID_PARITY_URL}"
-- extendedWaitUntil:
-    visible: "新しいタスクを追加"
-    timeout: 60000
-- assertNotVisible: "ログインボーナスを閉じる"
-- tapOn: "完了タスク .*"
-- extendedWaitUntil:
-    visible: "${SMOKE_TASK}を未完了にする"
-    timeout: 10000
-- tapOn: "習慣"
-- extendedWaitUntil:
-    visible: "${SMOKE_HABIT}を未達成にする"
-    timeout: 10000
