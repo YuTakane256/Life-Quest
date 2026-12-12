@@ -15,6 +15,27 @@ npm run mobile:ios
 
 導入済みのparityアプリをクラウド未設定で使う場合は、前のMetroを停止してから`npm run mobile:start:anonymous`を起動し、その案内から同じアプリを開きます。これは保存データを初期化しません。通常版の開発ビルド（`com.yutakane.lifequest`）向けMetroは`npm run mobile:start`です。ネイティブモジュールを使用するため、ここではExpo Goを前提にしません。
 
+## Androidエミュレーターでの初回起動
+
+[ExpoのAndroidエミュレーター設定](https://docs.expo.dev/workflow/android-studio-emulator/)に沿って、JDK・Android SDK・エミュレーターを用意します。Expo SDK 58のビルドにはAndroid SDK Platform 37を使います。[Expo SDK 58の対応表](https://docs.expo.dev/versions/v58.0.0/)
+
+エミュレーターを起動し、リポジトリのルートで実行します。
+
+```bash
+npm ci
+npm run mobile:android
+```
+
+`mobile:android`はAndroidプロジェクトがなければ生成し、専用アプリ `Life Quest Parity`（`com.yutakane.lifequest.parity`）をビルドして起動します。通常版のアプリとは別の保存領域を使います。クラウド接続先と撮影用データを空にし、Metroは空きポートで起動します。通常版・previewのAndroidプロジェクトや不完全なフォルダがある場合は、既存のファイルを保持したまま終了します。Androidプロジェクトのない別の作業ツリーで実行できます。ネイティブ依存や設定を更新したときも、新しい作業ツリーで生成し直せます。
+
+複数の端末がある場合は、起動中のエミュレーター名またはシリアルを指定できます。
+
+```bash
+npm run mobile:android -- --device emulator-5554
+```
+
+最初は、タスクと習慣を追加して完了し、アプリを終了して開き直した後も結果が残るかを確認します。続けて、統計・キャラ・設定への移動と、設定で文字を大きくしたときの画面を確認します。Androidの起動とこの操作確認の結果は、[フェーズ④の残件](../../docs/phase4-progress-20261107.md)に記録します。Maestroの `mobile:parity:smoke` はiOS Simulator用です。
+
 ## 型検査・Android出力・配布準備
 
 ```bash
@@ -23,7 +44,7 @@ npm run mobile:export
 npm run mobile:validate-release
 ```
 
-`mobile:export`はAndroid向けMetroバンドルの生成・依存解決を確認するコマンドで、端末へのインストールではありません。Android/実機の開発ビルド、署名済みpreviewと認証・通知・退会の確認は[リリースチェックリスト](../../docs/mobile-release-checklist.md)を参照してください。
+`mobile:export`はAndroid向けMetroバンドルの生成・依存解決を確認するコマンドです。署名済みpreviewと認証・通知・退会の確認は[リリースチェックリスト](../../docs/mobile-release-checklist.md)を参照してください。
 
 ## 画面比較と永続化の確認
 
