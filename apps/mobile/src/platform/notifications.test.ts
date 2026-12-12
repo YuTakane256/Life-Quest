@@ -41,8 +41,9 @@ vi.mock('../utils/date', () => ({
     getJstHour: () => 21,
 }));
 
+import { AppState } from 'react-native';
 import type { Task } from '@life-quest/core/tasks';
-import { ensureNotificationPermission, runMobileNotificationChecks } from './notifications';
+import { ensureNotificationPermission, registerNotificationChecks, runMobileNotificationChecks } from './notifications';
 import { useMobileSettingsStore } from '../stores/useMobileSettingsStore';
 import { useMobileTaskStore } from '../stores/useMobileTaskStore';
 import { useMobileHabitStore } from '../stores/useMobileHabitStore';
@@ -64,6 +65,8 @@ function makeTask(id: string, overrides: Partial<Task> = {}): Task {
 }
 
 describe('runMobileNotificationChecks', () => {
+    let unregister: (() => void) | undefined;
+
     beforeEach(() => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date('2026-07-13T12:00:00.000Z'));
@@ -80,7 +83,66 @@ describe('runMobileNotificationChecks', () => {
     });
 
     afterEach(() => {
+        unregister?.();
+        unregister = undefined;
+        AppState.currentState = 'active';
         vi.useRealTimers();
+    });
+
+    it.each([
+        ['設定', useMobileSettingsStore],
+        ['タスク', useMobileTaskStore],
+        ['習慣', useMobileHabitStore],
+    ] as const)('%sの復元が最後でも起動時のチェックを行う', async (_name, store) => {
+        store.getState().setHasHydrated(false);
+        useMobileTaskStore.setState({ tasks: [makeTask('due', { dueDate: '2026-07-13' })] });
+        unregister = registerNotificationChecks();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(getPermissionsAsync).not.toHaveBeenCalled();
+
+        store.getState().setHasHydrated(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+        expect(useMobileSettingsStore.getState().notifiedTaskIds).toEqual(['due']);
+    });
+
+    it('通知をONにしたら前景復帰や定期チェックを待たずに送信する', async () => {
+        useMobileSettingsStore.setState({ notificationsEnabled: false });
+        useMobileTaskStore.setState({ tasks: [makeTask('due', { dueDate: '2026-07-13' })] });
+        unregister = registerNotificationChecks();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(getPermissionsAsync).not.toHaveBeenCalled();
+
+        useMobileSettingsStore.getState().setNotificationsEnabled(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+        expect(requestPermissionsAsync).not.toHaveBeenCalled();
+
+        useMobileSettingsStore.setState({ notificationsEnabled: true });
+        useMobileTaskStore.setState({ tasks: [makeTask('another', { dueDate: '2026-07-13' })] });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(getPermissionsAsync).toHaveBeenCalledTimes(1);
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+    });
+
+    it('バックグラウンドで復元されても通知を送信しない', async () => {
+        AppState.currentState = 'background';
+        useMobileTaskStore.setState({ hasHydrated: false, tasks: [makeTask('due', { dueDate: '2026-07-13' })] });
+        unregister = registerNotificationChecks();
+        useMobileTaskStore.getState().setHasHydrated(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(getPermissionsAsync).not.toHaveBeenCalled();
+        expect(scheduleNotificationAsync).not.toHaveBeenCalled();
+    });
+
+    it('復元完了直後に登録を解除すると、予約されたチェックは走らない', async () => {
+        useMobileTaskStore.setState({ hasHydrated: false, tasks: [makeTask('due', { dueDate: '2026-07-13' })] });
+        const stop = registerNotificationChecks();
+        useMobileTaskStore.setState({ hasHydrated: true });
+        stop();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(getPermissionsAsync).not.toHaveBeenCalled();
+        expect(scheduleNotificationAsync).not.toHaveBeenCalled();
     });
 
     it('トグルOFFなら何も通知しない', async () => {

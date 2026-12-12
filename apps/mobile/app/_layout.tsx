@@ -44,7 +44,7 @@ export default function RootLayout() {
     useEffect(() => registerMobileOutboxHooks(), []);
     useEffect(() => registerMobileCloudSyncHooks(), []);
     useEffect(() => registerPendingCompletionFlush(), []);
-    // 通知条件のチェック（起動時・フォアグラウンド復帰時・30分間隔。Webと同一セマンティクス）
+    // 通知条件のチェック（保存復元・通知ON・前景復帰・30分間隔）
     useEffect(() => registerNotificationChecks(), []);
     // デイリーログインボーナスの判定（起動時・フォアグラウンド復帰時。Webと同一セマンティクス）
     useEffect(() => registerLoginBonusCheck(), []);

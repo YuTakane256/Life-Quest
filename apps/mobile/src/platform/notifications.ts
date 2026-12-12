@@ -88,14 +88,16 @@ function countIncompleteHabits(date: string): number {
     ).length;
 }
 
-/**
- * 通知すべき条件をチェックして、該当すれば通知を出す。
- * アプリ起動時・フォアグラウンド復帰時・一定間隔で呼び出す。
- */
+function areNotificationStoresReady(): boolean {
+    const settings = useMobileSettingsStore.getState();
+    return settings.notificationsEnabled && settings.hasHydrated
+        && useMobileTaskStore.getState().hasHydrated && useMobileHabitStore.getState().hasHydrated;
+}
+
+/** 通知すべき条件をチェックして、該当すれば通知を出す。 */
 export async function runMobileNotificationChecks(): Promise<void> {
     const check = checks.begin(
-        () => useMobileSettingsStore.getState().notificationsEnabled && useMobileSettingsStore.getState().hasHydrated
-            && useMobileTaskStore.getState().hasHydrated && useMobileHabitStore.getState().hasHydrated && AppState.currentState === 'active',
+        () => areNotificationStoresReady() && AppState.currentState === 'active',
         (invalidate) => {
             const unsubscribe = useMobileSettingsStore.subscribe((state, before) => {
                 if (state.notificationsEnabled !== before.notificationsEnabled || state.hasHydrated !== before.hasHydrated) invalidate();
@@ -173,25 +175,50 @@ export async function runMobileNotificationChecks(): Promise<void> {
 
 /**
  * 通知チェックの定期実行を開始する。アプリ起動時に一度だけ呼ぶ。
- * 起動直後・フォアグラウンド復帰時・CHECK_INTERVAL_MS間隔でチェックする。
+ * 起動時、保存データの復元完了時、通知ON時、前景復帰時、一定間隔でチェックする。
  * 戻り値で解除できる。
  */
 export function registerNotificationChecks(): () => void {
     configureNotificationHandler();
-    void runMobileNotificationChecks();
+    let stopped = false;
+    const check = (): void => {
+        if (!stopped) void runMobileNotificationChecks();
+    };
 
-    const interval = setInterval(() => {
-        void runMobileNotificationChecks();
-    }, NOTIFICATION_CONFIG.CHECK_INTERVAL_MS);
+    let ready = areNotificationStoresReady();
+    const onStoreChange = (): void => {
+        const wasReady = ready;
+        ready = areNotificationStoresReady();
+        if (!ready && wasReady) checks.cancel();
+        // Zustandの購読通知が終わってから、新しいチェックの無効化リスナーを登録する。
+        if (ready && !wasReady) queueMicrotask(check);
+    };
+    const unsubscribeSettings = useMobileSettingsStore.subscribe((state, previous) => {
+        if (state.hasHydrated !== previous.hasHydrated || state.notificationsEnabled !== previous.notificationsEnabled) {
+            onStoreChange();
+        }
+    });
+    const unsubscribeTasks = useMobileTaskStore.subscribe((state, previous) => {
+        if (state.hasHydrated !== previous.hasHydrated) onStoreChange();
+    });
+    const unsubscribeHabits = useMobileHabitStore.subscribe((state, previous) => {
+        if (state.hasHydrated !== previous.hasHydrated) onStoreChange();
+    });
 
+    check();
+    const interval = setInterval(check, NOTIFICATION_CONFIG.CHECK_INTERVAL_MS);
     const onChange = (state: AppStateStatus): void => {
-        if (state === 'active') void runMobileNotificationChecks();
+        if (state === 'active') check();
     };
     const subscription = AppState.addEventListener('change', onChange);
 
     return () => {
+        stopped = true;
         checks.cancel();
         clearInterval(interval);
         subscription.remove();
+        unsubscribeSettings();
+        unsubscribeTasks();
+        unsubscribeHabits();
     };
 }
