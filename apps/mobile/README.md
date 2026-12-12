@@ -34,7 +34,17 @@ npm run mobile:android
 npm run mobile:android -- --device emulator-5554
 ```
 
-最初は、タスクと習慣を追加して完了し、アプリを終了して開き直した後も結果が残るかを確認します。続けて、統計・キャラ・設定への移動と、設定で文字を大きくしたときの画面を確認します。Androidの起動とこの操作確認の結果は、[フェーズ④の残件](../../docs/phase4-progress-20261107.md)に記録します。Maestroの `mobile:parity:smoke` はiOS Simulator用です。
+## Androidの匿名操作テスト
+
+`mobile:android` で検証版を開いた状態で、Metroを起動したまま別のターミナルで実行します。MaestroとJavaが必要です。
+
+```bash
+npm run mobile:android:smoke -- --device emulator-5554 --port 8181
+```
+
+シリアルは `adb devices`、ポートは `mobile:android` のMetro出力に合わせます。ポートの既定値は8181です。テストは指定されたエミュレーターとインストール済みの検証版、クラウドや撮影データが設定されていないMetroを確認します。
+
+このテストは匿名のタスクと習慣を追加して完了し、統計・キャラ・設定へ移動します。アプリを停止して開き直し、タスクと習慣の完了状態が残っていることを確認します。既存の保存領域は消去せず、確認用に作ったタスクと習慣が残ります。文字拡大、通知権限、実機とstagingでの同期は引き続き[フェーズ④の確認項目](../../docs/phase4-progress-20261107.md)です。iOS Simulatorでは `npm run mobile:parity:smoke` を使います。
 
 ## 型検査・Android出力・配布準備
 

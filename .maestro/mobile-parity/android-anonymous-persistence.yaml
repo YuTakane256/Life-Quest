@@ -1,0 +1,64 @@
+appId: com.yutakane.lifequest.parity
+name: Android anonymous task and habit operations
+---
+- extendedWaitUntil:
+    visible: "ログインボーナスを閉じる|新しいタスクを追加"
+    timeout: 60000
+- tapOn:
+    text: "ログインボーナスを閉じる"
+    optional: true
+- assertVisible: "新しいタスクを追加"
+
+- tapOn: "新しいタスクを追加"
+- tapOn: "タスク名"
+- inputText: "${SMOKE_TASK}"
+- pressKey: enter
+- scrollUntilVisible:
+    element: "追加"
+    direction: DOWN
+- tapOn: "追加"
+- scrollUntilVisible:
+    element: "タスクを検索"
+    direction: UP
+- tapOn: "タスクを検索"
+- inputText: "${SMOKE_TASK}"
+- pressKey: enter
+- extendedWaitUntil:
+    visible: "${SMOKE_TASK}を完了にする"
+    timeout: 10000
+- tapOn: "${SMOKE_TASK}を完了にする"
+- extendedWaitUntil:
+    visible: "${SMOKE_TASK}を未完了にする"
+    timeout: 10000
+
+- tapOn: "習慣"
+- tapOn: "新しい習慣を追加"
+- tapOn: "習慣名"
+- inputText: "${SMOKE_HABIT}"
+- pressKey: enter
+- scrollUntilVisible:
+    element: "追加"
+    direction: DOWN
+- tapOn: "追加"
+- scrollUntilVisible:
+    element: "新しい習慣を追加"
+    direction: UP
+- tapOn:
+    text: "カテゴリ: その他"
+    optional: true
+- scrollUntilVisible:
+    element: "${SMOKE_HABIT}を達成にする"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "${SMOKE_HABIT}を達成にする"
+- tapOn: "習慣メモをスキップ"
+- extendedWaitUntil:
+    visible: "${SMOKE_HABIT}を未達成にする"
+    timeout: 10000
+
+- tapOn: "統計"
+- assertVisible: "⚡ 合計XP"
+- tapOn: "キャラ"
+- assertVisible: "プロフィールを編集"
+- tapOn: "設定"
+- assertVisible: "アカウント"
