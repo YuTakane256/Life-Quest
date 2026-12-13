@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-13",
+  "app_commit": "27f8a4395991e060ece05efe57c9a4e925737abe",
+  "environment": {
+    "device": "iPhone 18 Pro Simulator",
+    "os": "iOS 27.0",
+    "xcode": "27.2",
+    "expo_notifications": "58.1.11",
+    "anonymous_local_storage": true
+  },
+  "allow": {
+    "app_enabled": true,
+    "task_recorded_as_notified": true,
+    "delivered_records": 1
+  },
+  "deny": {
+    "app_enabled": false,
+    "task_recorded_as_notified": false,
+    "delivered_records": 0
+  },
+  "restart": {
+    "new_process": true,
+    "task_ids_preserved": true,
+    "previous_task_records_before": 1,
+    "previous_task_records_after": 1,
+    "previous_task_notification_creation_time_unchanged": true,
+    "new_task_records_before": 0,
+    "new_task_records_after": 1,
+    "both_tasks_recorded_in_app": true
+  }
+}
