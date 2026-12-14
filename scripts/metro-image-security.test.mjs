@@ -4,18 +4,21 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import sharp from 'sharp';
 
-const require = createRequire(import.meta.url);
+const mobileRequire = createRequire(new URL('../apps/mobile/package.json', import.meta.url));
+const reactNativeRequire = createRequire(mobileRequire.resolve('react-native/package.json'));
+const expoRequire = createRequire(mobileRequire.resolve('expo/package.json'));
+const expoCliRequire = createRequire(expoRequire.resolve('@expo/cli/package.json'));
 const images = new URL('../packages/assets/images/', import.meta.url);
 const files = readdirSync(images).filter((name) => name.endsWith('.png')).sort();
 const sample = readFileSync(new URL(files[0], images));
 const consumers = [
-    { name: 'React Native CLI', packageName: '@react-native/community-cli-plugin' },
-    { name: 'Expo CLI', packageName: '@expo/metro' },
+    { name: 'React Native CLI', packagePath: reactNativeRequire.resolve('@react-native/community-cli-plugin/package.json') },
+    { name: 'Expo CLI', packagePath: expoCliRequire.resolve('@expo/metro/package.json') },
 ];
 
-describe.each(consumers)('$name resolved Metro image parsing', ({ packageName }) => {
+describe.each(consumers)('$name resolved Metro image parsing', ({ packagePath }) => {
     // Exercise the package actually selected for each consumer, including nested copies.
-    const consumer = createRequire(require.resolve(`${packageName}/package.json`));
+    const consumer = createRequire(packagePath);
     const { getAssetSize } = consumer('metro/private/Assets');
 
     it('preserves dimensions for every shipped shared PNG', async () => {
