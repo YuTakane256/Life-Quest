@@ -54,6 +54,16 @@ describe('mobile dependency compatibility', () => {
         expect(typedRoutesRequire.resolve(entry)).toBe(mobileRequire.resolve(entry));
     });
 
+    it('resolves the same native runtime and Screens from the app and Router', () => {
+        const routerRequire = createRequire(mobileRequire.resolve('expo-router/package.json'));
+        for (const name of ['react-native', 'react-native-screens']) {
+            const installed = mobileRequire.resolve(name);
+            expect(require.resolve(name)).toBe(installed);
+            expect(routerRequire.resolve(name)).toBe(installed);
+        }
+        expect(mobileRequire('react-native/package.json').version).toBe(bundled['react-native']);
+    });
+
     it('uses one React instance across workspaces and the matching DOM renderer patch', () => {
         expect(mobileRequire.resolve('react')).toBe(require.resolve('react'));
         expect(require('react/package.json').version).toBe(require('react-dom/package.json').version);
