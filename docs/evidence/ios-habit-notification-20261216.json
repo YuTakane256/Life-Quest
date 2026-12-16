@@ -1,0 +1,57 @@
+{
+  "date_jst": "2026-12-16",
+  "app_commit": "821ed7e9cf7358e394ff37ea1fc820a47167f2af",
+  "device": "iPhone 18 Pro Simulator",
+  "os": "iOS 27.0",
+  "expo_notifications": "58.1.11",
+  "stages": {
+    "before_reminder_time": {
+      "local_hour_jst": 16,
+      "reminder_hour_jst": 20,
+      "notifications_enabled": true,
+      "habit_count": 2,
+      "completed_count": 1,
+      "delivered_count": 0,
+      "reminded_date": null
+    },
+    "all_habits_complete": {
+      "local_hour_jst": 16,
+      "reminder_hour_jst": 7,
+      "notifications_enabled": true,
+      "habit_count": 2,
+      "completed_count": 2,
+      "delivered_count": 0,
+      "reminded_date": null
+    },
+    "notification_disabled": {
+      "local_hour_jst": 16,
+      "reminder_hour_jst": 7,
+      "notifications_enabled": false,
+      "habit_count": 2,
+      "completed_count": 1,
+      "delivered_count": 0,
+      "reminded_date": null
+    },
+    "one_habit_incomplete": {
+      "local_hour_jst": 16,
+      "reminder_hour_jst": 7,
+      "notifications_enabled": true,
+      "habit_count": 2,
+      "completed_count": 1,
+      "delivered_count": 1,
+      "reminded_date": "2026-12-16"
+    },
+    "after_relaunch": {
+      "local_hour_jst": 16,
+      "reminder_hour_jst": 7,
+      "notifications_enabled": true,
+      "habit_count": 2,
+      "completed_count": 1,
+      "delivered_count": 1,
+      "reminded_date": "2026-12-16"
+    }
+  },
+  "foreground_banner_observed": true,
+  "notification_record_unchanged_after_relaunch": true,
+  "process_changed_after_relaunch": true
+}
