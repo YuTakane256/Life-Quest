@@ -90,10 +90,11 @@ async function scheduleNotification(content: NotificationContent): Promise<boole
 }
 
 async function presentNotification(
-    content: NotificationContent, canRecord: () => boolean, record: () => void,
+    content: NotificationContent, deduplicateBy: 'tag' | 'content', canRecord: () => boolean, record: () => void,
 ): Promise<void> {
     let delivery = unrecordedDeliveries.get(content.tag);
-    if (!delivery?.isCurrentSession() || delivery.content.title !== content.title || delivery.content.body !== content.body) {
+    if (!delivery?.isCurrentSession()
+        || (deduplicateBy === 'content' && (delivery.content.title !== content.title || delivery.content.body !== content.body))) {
         delivery = { content, isCurrentSession: captureAuthSessionGuard(), result: scheduleNotification(content) };
         unrecordedDeliveries.set(content.tag, delivery);
     }
@@ -192,7 +193,7 @@ export async function runMobileNotificationChecks(): Promise<void> {
             };
             if (!check.isCurrent()) return;
             if (!canSend()) continue;
-            await presentNotification(content, canSend, () => useMobileSettingsStore.getState().markTaskNotified(task.id));
+            await presentNotification(content, 'content', canSend, () => useMobileSettingsStore.getState().markTaskNotified(task.id));
         }
 
         // ── 習慣リマインダー（指定時刻以降、未完了の習慣がある、本日未通知）──
@@ -222,7 +223,8 @@ export async function runMobileNotificationChecks(): Promise<void> {
                         });
                 };
                 if (!canSend()) return;
-                await presentNotification(buildHabitReminderNotification(incompleteCount, today), canSend,
+                // 同じ日の習慣通知は、未完了の件数で文面が変わっても再送しない。
+                await presentNotification(buildHabitReminderNotification(incompleteCount, today), 'tag', canSend,
                     () => useMobileSettingsStore.getState().markHabitReminded(today));
             }
         }

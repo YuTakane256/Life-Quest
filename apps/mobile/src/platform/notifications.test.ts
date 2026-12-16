@@ -189,11 +189,17 @@ describe('runMobileNotificationChecks', () => {
         expect(useMobileSettingsStore.getState().lastHabitReminderDate).toBe('2026-07-13');
     });
 
-    it('OS応答待ちに時刻を先送りしたら記録を保留し、前倒ししても同じ通知を再送しない', async () => {
+    it.each([
+        { completeHabit: false },
+        { completeHabit: true },
+    ])('時刻の先送り後に当日の習慣通知を再送しない（追加達成 $completeHabit ）', async ({ completeHabit }) => {
         let completeDelivery!: (identifier: string) => void;
         scheduleNotificationAsync.mockReturnValueOnce(new Promise((resolve) => { completeDelivery = resolve; }));
         useMobileHabitStore.setState({
-            habits: [{ id: 'h1', name: '運動', categoryId: 'health', createdAt: '2026-07-01T00:00:00.000Z' }],
+            habits: [
+                { id: 'h1', name: '運動', categoryId: 'health', createdAt: '2026-07-01T00:00:00.000Z' },
+                { id: 'h2', name: '読書', categoryId: 'learning', createdAt: '2026-07-01T00:00:00.000Z' },
+            ],
         });
         unregister = registerNotificationChecks();
         await vi.advanceTimersByTimeAsync(0);
@@ -204,10 +210,37 @@ describe('runMobileNotificationChecks', () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(useMobileSettingsStore.getState().lastHabitReminderDate).toBeNull();
 
+        if (completeHabit) {
+            useMobileHabitStore.setState({
+                records: [{ habitId: 'h1', date: '2026-07-13', completed: true, memo: '' }],
+            });
+        }
         useMobileSettingsStore.getState().setHabitReminderHour(20);
         await vi.advanceTimersByTimeAsync(0);
         expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
         expect(useMobileSettingsStore.getState().lastHabitReminderDate).toBe('2026-07-13');
+    });
+
+    it('OS応答待ちにタスク名が変わったら古い通知で記録せず、次の確認では新しい文面で送る', async () => {
+        let completeDelivery!: (identifier: string) => void;
+        scheduleNotificationAsync.mockReturnValueOnce(new Promise((resolve) => { completeDelivery = resolve; }));
+        useMobileTaskStore.setState({ tasks: [makeTask('due', { dueDate: '2026-07-13' })] });
+        const pending = runMobileNotificationChecks();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+
+        useMobileTaskStore.setState({ tasks: [makeTask('due', { dueDate: '2026-07-13', name: '更新後のタスク' })] });
+        completeDelivery('task-deadline-due');
+        await pending;
+        expect(useMobileSettingsStore.getState().notifiedTaskIds).toEqual([]);
+
+        await runMobileNotificationChecks();
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(2);
+        expect(scheduleNotificationAsync).toHaveBeenLastCalledWith(expect.objectContaining({
+            identifier: 'task-deadline-due',
+            content: expect.objectContaining({ body: '「更新後のタスク」の期限が近づいています' }),
+        }));
+        expect(useMobileSettingsStore.getState().notifiedTaskIds).toEqual(['due']);
     });
 
     it('セッション保存領域の復帰を待ってから通知する', async () => {
