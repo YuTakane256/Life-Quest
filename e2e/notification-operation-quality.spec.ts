@@ -32,9 +32,26 @@ for (const theme of ['light', 'dark'] as const) test.describe(theme, () => {
         expect(await page.evaluate(() => (window as unknown as { fixtureNotifications: unknown[] }).fixtureNotifications)).toEqual([]);
     });
     test('normal enable, hour selection and disable persist', async ({ page }) => {
+        await page.clock.setSystemTime(new Date('2026-08-10T10:00:00.000Z'));
         const toggle = page.getByRole('switch', { name: '通知のON/OFF', exact: true }); await toggle.click();
         await page.evaluate(() => (window as unknown as { fixtureGrant: () => void }).fixtureGrant()); await expect(toggle).toHaveAttribute('aria-busy', 'false');
-        await page.getByLabel('習慣リマインダー時刻', { exact: true }).selectOption('22');
+        const hour = page.getByLabel('習慣リマインダー時刻', { exact: true });
+        const habitDeliveries = () => page.evaluate(() => {
+            const { fixtureNotifications } = window as unknown as {
+                fixtureNotifications: Array<[string, { tag: string }]>;
+            };
+            return fixtureNotifications.filter(([, options]) => options.tag === 'habit-reminder-2026-08-10').length;
+        });
+        await hour.selectOption('22');
+        await page.clock.setSystemTime(new Date(PARITY_FIXED_NOW));
+        expect(await habitDeliveries()).toBe(0);
+        await hour.selectOption('20');
+        await expect.poll(habitDeliveries).toBe(1);
+        await expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+        await hour.selectOption('12');
+        await hour.selectOption('22');
+        expect(await habitDeliveries()).toBe(1);
         await toggle.click(); await expect(toggle).toHaveAttribute('aria-checked', 'false'); await page.reload();
         const settings = await page.evaluate(() => JSON.parse(localStorage.getItem('quest-board-notifications')!).state);
         expect(settings).toMatchObject({ enabled: false, habitReminderHour: 22 });

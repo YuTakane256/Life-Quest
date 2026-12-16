@@ -109,6 +109,22 @@ for (const platform of ['web', 'native'] as const) describe(`${platform}: notifi
         const resume = pauseBeforeSend(); const pending = run(); await Promise.resolve(); const next = { ...task(), name: kind === 'changed' ? '別名' : task().name, completed: kind === 'completed' };
         setTasks(kind === 'deleted' ? [] : [next]); resume(); await pending; expect(delivered).not.toHaveBeenCalled(); expect(history()).toEqual([]);
     });
+    if (platform === 'web') it('以前のアカウントの習慣通知の応答を新しいアカウントでは使わない', async () => {
+        seedHabit();
+        const wait = deferred<never>();
+        delivered.mockReturnValueOnce(wait.promise);
+        const previous = run();
+        await vi.waitFor(() => expect(delivered).toHaveBeenCalledOnce());
+
+        await notifyLogin('b');
+        await run();
+        expect(delivered).toHaveBeenCalledTimes(2);
+        expect(reminderDate()).toBe('2026-10-21');
+
+        wait.resolve(undefined as never);
+        await previous;
+        expect(reminderDate()).toBe('2026-10-21');
+    });
     if (platform === 'native') {
         it('復元前・非表示中はチェックを開始しない', async () => {
             useMobileSettingsStore.setState({ hasHydrated: false }); await run(); useMobileSettingsStore.setState({ hasHydrated: true }); mocks.state = 'background'; await run(); expect(mocks.permission).not.toHaveBeenCalled();
