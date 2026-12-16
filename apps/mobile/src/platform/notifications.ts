@@ -211,12 +211,16 @@ export async function runMobileNotificationChecks(): Promise<void> {
                 !areAllHabitsComplete(habits, records, today)
             ) {
                 const incompleteCount = countIncompleteHabits(today);
-                const hour = useMobileSettingsStore.getState().habitReminderHour;
                 const fingerprint = () => { const state = useMobileHabitStore.getState(); return JSON.stringify([state.habits, state.records, state.restDays]); };
                 const original = fingerprint();
-                const canSend = () => check.isCurrent() && getTodayJst() === today && fingerprint() === original
-                    && useMobileSettingsStore.getState().habitReminderHour === hour
-                    && shouldSendHabitReminder({ today, lastReminderDate: useMobileSettingsStore.getState().lastHabitReminderDate, currentHour: getJstHour(), reminderHour: hour });
+                const canSend = () => {
+                    const { habitReminderHour, lastHabitReminderDate } = useMobileSettingsStore.getState();
+                    return check.isCurrent() && getTodayJst() === today && fingerprint() === original
+                        && shouldSendHabitReminder({
+                            today, lastReminderDate: lastHabitReminderDate,
+                            currentHour: getJstHour(), reminderHour: habitReminderHour,
+                        });
+                };
                 if (!canSend()) return;
                 await presentNotification(buildHabitReminderNotification(incompleteCount, today), canSend,
                     () => useMobileSettingsStore.getState().markHabitReminded(today));
@@ -229,7 +233,8 @@ export async function runMobileNotificationChecks(): Promise<void> {
 
 /**
  * 通知チェックの定期実行を開始する。アプリ起動時に一度だけ呼ぶ。
- * 起動時、保存データの復元・利用者確認・通知ONが揃った時、前景復帰時、一定間隔でチェックする。
+ * 起動時、保存データの復元・利用者確認・通知ONが揃った時、
+ * リマインダー時刻変更時、前景復帰時、一定間隔でチェックする。
  * 戻り値で解除できる。
  */
 export function registerNotificationChecks(): () => void {
@@ -246,6 +251,12 @@ export function registerNotificationChecks(): () => void {
         // Zustandの購読通知が終わってから、新しいチェックの無効化リスナーを登録する。
         if (ready && !wasReady) queueMicrotask(check);
     });
+    const unsubscribeReminderHour = useMobileSettingsStore.subscribe((state, previous) => {
+        if (ready && previous.notificationsEnabled && state.habitReminderHour !== previous.habitReminderHour) {
+            // 進行中のチェックも送信・記録の時点で最新の時刻を使う。
+            queueMicrotask(check);
+        }
+    });
 
     check();
     const interval = setInterval(check, NOTIFICATION_CONFIG.CHECK_INTERVAL_MS);
@@ -260,5 +271,6 @@ export function registerNotificationChecks(): () => void {
         clearInterval(interval);
         subscription.remove();
         unsubscribeReadiness();
+        unsubscribeReminderHour();
     };
 }

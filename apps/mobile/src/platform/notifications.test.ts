@@ -147,6 +147,69 @@ describe('runMobileNotificationChecks', () => {
         expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
     });
 
+    it('通知ONのまま時刻を変更すると当日分をすぐに判定し、重複送信しない', async () => {
+        useMobileSettingsStore.setState({ habitReminderHour: 22 });
+        useMobileHabitStore.setState({
+            habits: [{ id: 'h1', name: '運動', categoryId: 'health', createdAt: '2026-07-01T00:00:00.000Z' }],
+        });
+        unregister = registerNotificationChecks();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).not.toHaveBeenCalled();
+
+        useMobileSettingsStore.getState().setHabitReminderHour(20);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            identifier: 'habit-reminder-2026-07-13',
+        }));
+        expect(useMobileSettingsStore.getState().lastHabitReminderDate).toBe('2026-07-13');
+
+        useMobileSettingsStore.getState().setHabitReminderHour(12);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+        expect(requestPermissionsAsync).not.toHaveBeenCalled();
+    });
+
+    it('習慣通知のOS応答待ちに時刻を変えたら、最新時刻で再判定して送信済みの結果を使う', async () => {
+        let completeDelivery!: (identifier: string) => void;
+        scheduleNotificationAsync.mockReturnValueOnce(new Promise((resolve) => { completeDelivery = resolve; }));
+        useMobileHabitStore.setState({
+            habits: [{ id: 'h1', name: '運動', categoryId: 'health', createdAt: '2026-07-01T00:00:00.000Z' }],
+        });
+        unregister = registerNotificationChecks();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+
+        useMobileSettingsStore.getState().setHabitReminderHour(12);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(useMobileSettingsStore.getState().lastHabitReminderDate).toBeNull();
+
+        completeDelivery('habit-reminder-2026-07-13');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+        expect(useMobileSettingsStore.getState().lastHabitReminderDate).toBe('2026-07-13');
+    });
+
+    it('OS応答待ちに時刻を先送りしたら記録を保留し、前倒ししても同じ通知を再送しない', async () => {
+        let completeDelivery!: (identifier: string) => void;
+        scheduleNotificationAsync.mockReturnValueOnce(new Promise((resolve) => { completeDelivery = resolve; }));
+        useMobileHabitStore.setState({
+            habits: [{ id: 'h1', name: '運動', categoryId: 'health', createdAt: '2026-07-01T00:00:00.000Z' }],
+        });
+        unregister = registerNotificationChecks();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+
+        useMobileSettingsStore.getState().setHabitReminderHour(22);
+        completeDelivery('habit-reminder-2026-07-13');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(useMobileSettingsStore.getState().lastHabitReminderDate).toBeNull();
+
+        useMobileSettingsStore.getState().setHabitReminderHour(20);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+        expect(useMobileSettingsStore.getState().lastHabitReminderDate).toBe('2026-07-13');
+    });
+
     it('セッション保存領域の復帰を待ってから通知する', async () => {
         vi.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(new Error('保存領域のロック')).mockResolvedValueOnce(null);
         const read = secureStoreSessionAdapter.getItem('test-notifications');
