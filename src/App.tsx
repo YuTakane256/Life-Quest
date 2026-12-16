@@ -14,7 +14,8 @@ import { CompletionRewardNotice } from './components/ui/CompletionRewardNotice';
 import { ThemeController } from './components/ui/ThemeController';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { useLoginBonusStore } from './stores/useLoginBonusStore';
-import { cancelNotificationChecks, runNotificationChecks } from './utils/notifications';
+import { useNotificationStore } from './stores/useNotificationStore';
+import { cancelNotificationChecks, resolveHabitReminderHour, runNotificationChecks } from './utils/notifications';
 import { NOTIFICATION_CONFIG } from './config/gameConfig';
 import './App.css';
 
@@ -71,13 +72,24 @@ function App() {
         useLoginBonusStore.getState().checkDailyLogin();
     }, []);
 
-    // 通知条件を起動時および一定間隔でチェックする
+    // 起動時、一定間隔、通知ONでのリマインダー時刻変更時に通知条件をチェックする。
     useEffect(() => {
-        void runNotificationChecks();
-        const intervalId = window.setInterval(() => {
-            void runNotificationChecks();
-        }, NOTIFICATION_CONFIG.CHECK_INTERVAL_MS);
-        return () => { window.clearInterval(intervalId); cancelNotificationChecks(); };
+        let disposed = false;
+        const check = () => { if (!disposed) void runNotificationChecks(); };
+        const unsubscribe = useNotificationStore.subscribe((state, previous) => {
+            if (state.enabled && previous.enabled
+                && resolveHabitReminderHour(state.habitReminderHour) !== resolveHabitReminderHour(previous.habitReminderHour)) {
+                queueMicrotask(check);
+            }
+        });
+        check();
+        const intervalId = window.setInterval(check, NOTIFICATION_CONFIG.CHECK_INTERVAL_MS);
+        return () => {
+            disposed = true;
+            window.clearInterval(intervalId);
+            unsubscribe();
+            cancelNotificationChecks();
+        };
     }, []);
 
     return (

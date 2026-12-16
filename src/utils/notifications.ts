@@ -19,7 +19,7 @@ import { useTaskStore } from '../stores/useTaskStore';
 import { useHabitStore } from '../stores/useHabitStore';
 import { captureTaskEdit } from '@life-quest/core/tasks';
 import { createNotificationCheckGate } from '@life-quest/core/notificationCheckScope';
-import { waitForAuthLifecycleSettled } from '@life-quest/core/authLifecycle';
+import { captureAuthSessionGuard, waitForAuthLifecycleSettled } from '@life-quest/core/authLifecycle';
 
 // 判定条件・文言はcoreへ移設した（Mobileと共有）。ここはWeb固有の表示だけを担う。
 export { resolveHabitReminderHour } from '../core/notifications';
@@ -29,6 +29,13 @@ const BADGE_URL = '/favicon.png';
 
 const checks = createNotificationCheckGate();
 export const cancelNotificationChecks = checks.cancel;
+
+interface HabitReminderDelivery {
+    content: NotificationContent;
+    isCurrentSession: () => boolean;
+    result: Promise<boolean>;
+}
+let habitReminderDelivery: HabitReminderDelivery | undefined;
 
 function getNotificationApi(): typeof Notification | null {
     try {
@@ -86,14 +93,14 @@ async function getServiceWorkerRegistration(): Promise<ServiceWorkerRegistration
  * Service Worker が使える場合はそちら経由（インストール済みPWAで確実）、
  * 無ければ通常の Notification を使う。
  */
-async function showAppNotification({ title, body, tag }: NotificationContent, isCurrent: () => boolean): Promise<boolean> {
+async function showAppNotification(
+    { title, body, tag }: NotificationContent, registration: ServiceWorkerRegistration | null,
+): Promise<boolean> {
     // coreのbuilderでカット済みだが、上流の漏れによる巨大通知への防御として必ずここでもカットする
     const safeTitle = title.slice(0, NOTIFICATION_TEXT_MAX);
     const safeBody = body.slice(0, NOTIFICATION_TEXT_MAX);
     const options: NotificationOptions = { body: safeBody, tag, icon: ICON_URL, badge: BADGE_URL };
 
-    const registration = await getServiceWorkerRegistration();
-    if (!isCurrent()) return false;
     if (registration) {
         try {
             await registration.showNotification(safeTitle, options);
@@ -116,6 +123,26 @@ async function showAppNotification({ title, body, tag }: NotificationContent, is
     }
 }
 
+async function presentHabitReminder(content: NotificationContent, canSend: () => boolean, record: () => void): Promise<void> {
+    let delivery = habitReminderDelivery;
+    if (!delivery?.isCurrentSession() || delivery.content.tag !== content.tag
+        || delivery.content.title !== content.title || delivery.content.body !== content.body) {
+        const registration = await getServiceWorkerRegistration();
+        if (!canSend()) return;
+        delivery = {
+            content, isCurrentSession: captureAuthSessionGuard(), result: showAppNotification(content, registration),
+        };
+        habitReminderDelivery = delivery;
+    }
+
+    if (await delivery.result) {
+        // ブラウザが受理した通知は、条件が再び揃うまで記録を保留して再送を防ぐ。
+        if (!canSend()) return;
+        record();
+    }
+    if (habitReminderDelivery === delivery) habitReminderDelivery = undefined;
+}
+
 /** 指定日に未完了の習慣の件数を返す */
 function countIncompleteHabits(date: string): number {
     const { habits, dailyRecords } = useHabitStore.getState();
@@ -126,7 +153,7 @@ function countIncompleteHabits(date: string): number {
 
 /**
  * 通知すべき条件をチェックして、該当すれば通知を出す。
- * アプリ起動時および一定間隔で呼び出す。
+ * アプリ起動時、一定間隔、通知ON・リマインダー時刻変更時に呼び出す。
  */
 export async function runNotificationChecks(): Promise<void> {
     const check = checks.begin(
@@ -166,7 +193,9 @@ export async function runNotificationChecks(): Promise<void> {
             };
             if (!check.isCurrent()) return;
             if (!canSend()) continue;
-            const delivered = await showAppNotification(buildTaskDeadlineNotification(task), canSend);
+            const registration = await getServiceWorkerRegistration();
+            if (!canSend()) continue;
+            const delivered = await showAppNotification(buildTaskDeadlineNotification(task), registration);
             if (delivered && canSend()) useNotificationStore.getState().markTaskNotified(task.id);
         }
 
@@ -187,16 +216,20 @@ export async function runNotificationChecks(): Promise<void> {
                 !habitStore.areAllHabitsComplete(today)
             ) {
                 const incompleteCount = countIncompleteHabits(today);
-                const hour = useNotificationStore.getState().habitReminderHour;
                 const fingerprint = () => { const state = useHabitStore.getState(); return JSON.stringify([state.habits, state.dailyRecords, state.restDays]); };
                 const original = fingerprint();
-                const canSend = () => check.isCurrent() && getTodayJST() === today && fingerprint() === original
-                    && useNotificationStore.getState().habitReminderHour === hour
-                    && shouldSendHabitReminder({ today, lastReminderDate: useNotificationStore.getState().lastHabitReminderDate, currentHour: getJSTHour(), reminderHour: hour });
-                const delivered = await showAppNotification(
+                const canSend = () => {
+                    const { habitReminderHour, lastHabitReminderDate } = useNotificationStore.getState();
+                    return check.isCurrent() && getTodayJST() === today && fingerprint() === original
+                        && shouldSendHabitReminder({
+                            today, lastReminderDate: lastHabitReminderDate,
+                            currentHour: getJSTHour(), reminderHour: habitReminderHour,
+                        });
+                };
+                await presentHabitReminder(
                     buildHabitReminderNotification(incompleteCount, today), canSend,
+                    () => useNotificationStore.getState().markHabitReminded(today),
                 );
-                if (delivered && canSend()) useNotificationStore.getState().markHabitReminded(today);
             }
         }
     } finally {
