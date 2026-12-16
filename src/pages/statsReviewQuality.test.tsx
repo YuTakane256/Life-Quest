@@ -22,14 +22,14 @@ vi.mock('expo-router', () => ({ useFocusEffect: (setup: () => void | (() => void
     const focused = mocks.focused; useEffect(() => focused ? setup() : undefined, [focused, setup]);
 } }));
 vi.mock('react-native', () => {
-    type Props = { children?: ReactNode; testID?: string; accessibilityLabel?: string; accessibilityRole?: string; accessibilityValue?: { now: number; max: number; text: string }; accessibilityState?: { selected: boolean }; disabled?: boolean; onPress?: () => void; style?: { flexDirection?: string }; visible?: boolean; numberOfLines?: number };
-    const View = ({ children, testID, accessibilityRole, accessibilityLabel, accessibilityValue, style }: Props) => createElement('div', { 'data-testid': testID, 'data-direction': style?.flexDirection, role: accessibilityRole, 'aria-label': accessibilityLabel, 'aria-valuenow': accessibilityValue?.now, 'aria-valuemax': accessibilityValue?.max, 'aria-valuetext': accessibilityValue?.text }, children);
+    type Props = { children?: ReactNode; testID?: string; accessibilityLabel?: string; accessibilityRole?: string; accessibilityValue?: { now: number; max: number; text: string }; accessibilityState?: { selected: boolean }; disabled?: boolean; onPress?: () => void; style?: { flexDirection?: string }; visible?: boolean; numberOfLines?: number; accessibilityElementsHidden?: boolean; importantForAccessibility?: string };
+    const View = ({ children, testID, accessibilityRole, accessibilityLabel, accessibilityValue, style, accessibilityElementsHidden, importantForAccessibility }: Props) => createElement('div', { 'data-testid': testID, 'data-direction': style?.flexDirection, role: accessibilityRole, 'aria-label': accessibilityLabel, 'aria-valuenow': accessibilityValue?.now, 'aria-valuemax': accessibilityValue?.max, 'aria-valuetext': accessibilityValue?.text, 'aria-hidden': accessibilityElementsHidden, 'data-important-for-accessibility': importantForAccessibility }, children);
     return { View, ScrollView: View, useWindowDimensions: () => mocks.dimensions, StyleSheet: { create: <T,>(value: T) => value },
         Modal: ({ visible, children }: Props) => visible ? createElement('div', { role: 'dialog' }, children) : null,
         Text: (props: Props) => { if (typeof props.children === 'string') mocks.textProps.set(props.children, props); return createElement('span', { 'data-testid': props.testID }, props.children); },
-        Pressable: ({ children, accessibilityLabel, onPress, disabled, style, accessibilityState }: Props) => {
+        Pressable: ({ children, testID, accessibilityLabel, onPress, disabled, style, accessibilityState }: Props) => {
             if (accessibilityLabel) { mocks.press.set(accessibilityLabel, onPress!); mocks.styles.set(accessibilityLabel, style); }
-            return createElement('button', { 'aria-label': accessibilityLabel, 'aria-pressed': accessibilityState?.selected, disabled, onClick: onPress }, children);
+            return createElement('button', { 'data-testid': testID, 'aria-label': accessibilityLabel, 'aria-pressed': accessibilityState?.selected, disabled, onClick: onPress }, children);
         },
     };
 });
@@ -120,7 +120,12 @@ describe.each([false, true])('日別振り返り mobile=%s', (mobile) => {
     });
     it('全日付を選択でき、期間の先頭では前の日へ進まない', () => {
         render(mobile);
-        if (mobile) { press('統計の日付を選択'); expect(host.querySelector('[role="dialog"]')).not.toBeNull(); expect(host.querySelectorAll('[role="dialog"] button')).toHaveLength(120); press('2026-04-14を選択'); }
+        if (mobile) {
+            press('統計の日付を選択');
+            const dialog = host.querySelector('[role="dialog"]')!;
+            expect(dialog.querySelectorAll('button')).toHaveLength(120);
+            act(() => dialog.querySelector<HTMLButtonElement>('[data-testid="stats-date-2026-04-14"]')!.click());
+        }
         else { const select = host.querySelector('select')!; expect(select.options).toHaveLength(119); act(() => { select.value = '2026-04-14'; select.dispatchEvent(new Event('change', { bubbles: true })); }); }
         expect(detail()).toBe('2026-04-14: 0 XP'); expect(button('前の日').disabled).toBe(true);
         if (mobile) expect(host.querySelector('[role="dialog"]')).toBeNull();
@@ -149,6 +154,28 @@ it('Nativeの一覧を閉じる/タブ離脱で選択せず戻り、操作領域
     render(true); press('統計の日付を選択'); press('日付選択を閉じる'); expect(detail()).toBe('2026-08-10: 30 XP');
     press('統計の日付を選択'); mocks.focused = false; render(true); expect(host.querySelector('[role="dialog"]')).toBeNull();
     const styles = mocks.styles.get('統計の日付を選択') as Record<string, unknown>; expect(styles.minHeight).toBe(44); expect(styles).not.toHaveProperty('height');
+});
+
+it('Nativeでは小さなセルを読み上げ順から除き、日付一覧で数値と選択状態を伝える', () => {
+    render(true);
+    const visualGrid = host.querySelector('[data-testid="stats-heatmap-grid"]');
+    expect(visualGrid?.getAttribute('aria-hidden')).toBe('true');
+    expect(visualGrid?.getAttribute('data-important-for-accessibility')).toBe('no-hide-descendants');
+
+    const dates = visualGrid!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+    expect(dates).toHaveLength(119);
+    act(() => dates[117].click());
+    expect(detail()).toBe('2026-08-09: 20 XP');
+
+    press('統計の日付を選択');
+    expect(button('2026-08-09: 20 XP').getAttribute('aria-label')).toBe('2026-08-09: 20 XP');
+    expect(button('2026-08-09: 20 XP').getAttribute('aria-pressed')).toBe('true');
+    press('日付選択を閉じる');
+    press('統計を習慣に切り替える');
+    press('統計の日付を選択');
+    expect(button('2026-08-10: 2個達成 (全達成!)').getAttribute('aria-label')).toBe('2026-08-10: 2個達成 (全達成!)');
+    press('2026-08-10: 2個達成 (全達成!)');
+    expect(detail()).toBe('2026-08-10: 2個達成 (全達成!)');
 });
 
 it.each([

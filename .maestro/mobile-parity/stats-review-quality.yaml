@@ -30,7 +30,11 @@ name: Stats period, daily detail and selection (memory only)
 - assertVisible: "2026-08-09: 35 XP"
 - tapOn: "統計の日付を選択"
 - assertVisible: "日付選択を閉じる"
-- tapOn: "2026-08-09を選択"
+- assertVisible:
+    id: "stats-date-2026-08-09"
+    text: "2026-08-09: 35 XP"
+- tapOn:
+    id: "stats-date-2026-08-09"
 - assertNotVisible: "日付選択を閉じる"
 - assertVisible: "2026-08-09: 35 XP"
 - takeScreenshot: "stats-${REFERENCE_THEME}-daily"
@@ -136,6 +140,9 @@ name: Stats period, daily detail and selection (memory only)
 - assertVisible: "2026-08-09: 2個達成 (全達成!)"
 - takeScreenshot: "stats-${REFERENCE_THEME}-habit-detail"
 - tapOn: "統計の日付を選択"
+- assertVisible:
+    id: "stats-date-2026-08-10"
+    text: "2026-08-10: 1個達成"
 - tapOn: "日付選択を閉じる"
 - assertVisible: "2026-08-09: 2個達成 (全達成!)"
 - tapOn: "今日"
