@@ -249,7 +249,11 @@ describe('runNotificationChecks', () => {
         expect(useNotificationStore.getState().lastHabitReminderDate).toBeNull();
     });
 
-    it.each([12, 22])('応答待ちに時刻を%s時に変えても、同日のService Worker通知を再送しない', async (hour) => {
+    it.each([
+        { hour: 12, completeHabit: false },
+        { hour: 22, completeHabit: false },
+        { hour: 22, completeHabit: true },
+    ])('応答待ちに時刻を変えても同日の通知を再送しない（時刻 $hour / 習慣達成 $completeHabit ）', async ({ hour, completeHabit }) => {
         vi.setSystemTime(new Date('2026-06-13T12:00:00.000Z'));
         let finishDelivery!: () => void;
         const showNotification = vi.fn().mockReturnValueOnce(new Promise<void>((resolve) => {
@@ -260,7 +264,10 @@ describe('runNotificationChecks', () => {
             value: { getRegistration: vi.fn().mockResolvedValue({ showNotification }) },
         });
         useHabitStore.setState({
-            habits: [{ id: 'habit-1', name: '散歩', categoryId: 'other', createdAt: '2026-06-13T00:00:00.000Z' }],
+            habits: [
+                { id: 'habit-1', name: '散歩', categoryId: 'other', createdAt: '2026-06-13T00:00:00.000Z' },
+                { id: 'habit-2', name: '読書', categoryId: 'other', createdAt: '2026-06-13T00:00:00.000Z' },
+            ],
         });
         const pending = runNotificationChecks();
         await vi.advanceTimersByTimeAsync(0);
@@ -273,6 +280,11 @@ describe('runNotificationChecks', () => {
         await pending;
         expect(useNotificationStore.getState().lastHabitReminderDate).toBe(hour === 12 ? '2026-06-13' : null);
 
+        if (completeHabit) {
+            useHabitStore.setState({
+                dailyRecords: [{ habitId: 'habit-1', date: '2026-06-13', completed: true, memo: '' }],
+            });
+        }
         useNotificationStore.getState().setHabitReminderHour(20);
         await runNotificationChecks();
         expect(showNotification).toHaveBeenCalledTimes(1);

@@ -31,7 +31,7 @@ const checks = createNotificationCheckGate();
 export const cancelNotificationChecks = checks.cancel;
 
 interface HabitReminderDelivery {
-    content: NotificationContent;
+    tag: string;
     isCurrentSession: () => boolean;
     result: Promise<boolean>;
 }
@@ -125,18 +125,19 @@ async function showAppNotification(
 
 async function presentHabitReminder(content: NotificationContent, canSend: () => boolean, record: () => void): Promise<void> {
     let delivery = habitReminderDelivery;
-    if (!delivery?.isCurrentSession() || delivery.content.tag !== content.tag
-        || delivery.content.title !== content.title || delivery.content.body !== content.body) {
+    if (!delivery?.isCurrentSession() || delivery.tag !== content.tag) {
         const registration = await getServiceWorkerRegistration();
         if (!canSend()) return;
         delivery = {
-            content, isCurrentSession: captureAuthSessionGuard(), result: showAppNotification(content, registration),
+            tag: content.tag,
+            isCurrentSession: captureAuthSessionGuard(),
+            result: showAppNotification(content, registration),
         };
         habitReminderDelivery = delivery;
     }
 
     if (await delivery.result) {
-        // ブラウザが受理した通知は、条件が再び揃うまで記録を保留して再送を防ぐ。
+        // 未完了の件数が変わっても、同一セッション内では同じ日付の通知を再送しない。
         if (!canSend()) return;
         record();
     }
