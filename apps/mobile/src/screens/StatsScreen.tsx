@@ -187,10 +187,10 @@ export default function StatsScreen() {
                             <Text accessibilityRole="header" style={styles.sectionTitle}>{mode === 'tasks' ? 'XP獲得ヒートマップ' : '習慣達成ヒートマップ'}</Text>
                         </View>
                         <Text style={styles.note}>{mode === 'tasks' ? '濃い日ほど獲得XPが多い日です' : '濃い日ほど多くの習慣を達成しています'}</Text>
-                        <Text style={styles.note}>セルを選択して詳細</Text>
-                        <ScrollView horizontal showsHorizontalScrollIndicator>
-                        <View>
-                        <View style={styles.monthRow} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                        <Text style={styles.note}>セルまたは日付一覧で詳細を確認できます</Text>
+                        <ScrollView horizontal showsHorizontalScrollIndicator accessible={false}>
+                        <View testID="stats-heatmap-grid" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                        <View style={styles.monthRow}>
                             {monthLabels.map(({ label, weekIndex }) => (
                                 <Text
                                     key={`${label}-${weekIndex}`}
@@ -203,7 +203,7 @@ export default function StatsScreen() {
                         </View>
 
                         <View style={styles.heatmapRow}>
-                            <View style={styles.weekdayColumn} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                            <View style={styles.weekdayColumn}>
                                 {WEEKDAY_LABELS.map((label, index) => (
                                     <Text key={index} allowFontScaling={false} style={styles.weekdayLabel}>{label}</Text>
                                 ))}
@@ -214,10 +214,7 @@ export default function StatsScreen() {
                                             {week.map((date, dayIndex) => (
                                                 <Pressable
                                                     key={`${weekIndex}-${dayIndex}`}
-                                                    accessible={Boolean(date)}
-                                                    accessibilityRole={date ? 'button' : undefined}
-                                                    accessibilityLabel={date ? `${date}: ${getStatsDayValue(date, taskXpLog, habitLog, mode)}` : undefined}
-                                                    accessibilityState={{ selected: detailDate === date, disabled: !date }}
+                                                    accessible={false}
                                                     disabled={!date}
                                                     onPress={() => selectDate(date)}
                                                     style={[
@@ -301,10 +298,19 @@ export default function StatsScreen() {
                         <Pressable accessibilityRole="button" accessibilityLabel="日付選択を閉じる" style={styles.dateButton} onPress={() => setDatePickerOpen(false)}><Text style={styles.dateButtonText}>閉じる</Text></Pressable>
                     </View>
                     <ScrollView contentContainerStyle={styles.pickerList}>
-                        {[...dates].reverse().map((date) => <Pressable key={date} accessibilityRole="radio" accessibilityLabel={`${date}を選択`} accessibilityState={{ selected: date === detailDate }}
-                            style={[styles.dateButton, date === detailDate && styles.modeSegmentActive]} onPress={() => { selectDate(date); setDatePickerOpen(false); }}>
-                            <Text style={[styles.dateButtonText, date === detailDate && styles.modeTextActive]}>{date}: {getStatsDayValue(date, taskXpLog, habitLog, mode)}</Text>
-                        </Pressable>)}
+                        {[...dates].reverse().map((date) => {
+                            const selected = date === detailDate;
+                            const label = `${date}: ${getStatsDayValue(date, taskXpLog, habitLog, mode)}`;
+                            return (
+                                <Pressable key={date} testID={`stats-date-${date}`} accessibilityRole="radio"
+                                    accessibilityLabel={label} accessibilityState={{ selected }}
+                                    style={[styles.dateButton, selected && styles.modeSegmentActive]}
+                                    onPress={() => { selectDate(date); setDatePickerOpen(false); }}
+                                >
+                                    <Text style={[styles.dateButtonText, selected && styles.modeTextActive]}>{label}</Text>
+                                </Pressable>
+                            );
+                        })}
                     </ScrollView>
                 </SafeAreaView>
             </Modal>
