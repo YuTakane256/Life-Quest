@@ -1,6 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
+import { AccessibilityInfo, AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LAYOUT_TOKENS, type ThemePalette } from '@life-quest/core/designTokens';
 import { PAGE_HEADING, TAB_SCREEN_EDGES } from '../theme/layout';
@@ -27,6 +26,7 @@ import { shiftDate } from '../utils/date';
 import { useJstToday } from '../hooks/useJstToday';
 import { usePalette } from '../theme/usePalette';
 import { useInteractionScope } from '../hooks/useInteractionScope';
+import { hasVisibleRootModal } from '../platform/rootModalPresence';
 
 type HeatmapMode = 'tasks' | 'habits';
 
@@ -59,7 +59,38 @@ export default function StatsScreen() {
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
     const [datePickerOpen, setDatePickerOpen] = useState(false);
     const [showWeeklyDetails, setShowWeeklyDetails] = useState(false);
-    useFocusEffect(useCallback(() => () => setDatePickerOpen(false), []));
+    const datePickerButton = useRef<ComponentRef<typeof Pressable>>(null);
+    const datePickerHeading = useRef<ComponentRef<typeof View>>(null);
+    const datePickerSession = useRef<{ isCurrent: () => boolean; closing: boolean } | null>(null);
+    const interactions = useInteractionScope(() => {
+        datePickerSession.current = null;
+        setDatePickerOpen(false);
+    });
+    const isCurrentScreen = interactions.capture();
+
+    const openDatePicker = () => {
+        if (!isCurrentScreen()) return;
+        datePickerSession.current = { isCurrent: isCurrentScreen, closing: false };
+        setDatePickerOpen(true);
+    };
+    const closeDatePicker = () => {
+        const session = datePickerSession.current;
+        if (!session?.isCurrent() || session.closing) return false;
+        session.closing = true;
+        setDatePickerOpen(false);
+        return true;
+    };
+    const dismissDatePicker = () => { closeDatePicker(); };
+    const focusDatePicker = (closing: boolean) => {
+        const session = datePickerSession.current;
+        if (!session || session.closing !== closing) return;
+        if (closing) datePickerSession.current = null;
+        const target = closing ? datePickerButton.current : datePickerHeading.current;
+        if (Platform.OS === 'ios' && target && session.isCurrent()
+            && AppState.currentState === 'active' && !hasVisibleRootModal()) {
+            AccessibilityInfo.sendAccessibilityEvent(target, 'focus');
+        }
+    };
     // Web StatsPage.tsx と同一: ヒートマップ・実績とも永続ログ（taskXpLog/habitLog）が単一の情報源
     const taskXpByDate = taskXpLog;
     const habitActivity = habitLog;
@@ -90,8 +121,6 @@ export default function StatsScreen() {
     const gameHydrated = useMobileGameStore((state) => state.hasHydrated);
     const statsHydrated = useMobileStatsStore((state) => state.hasHydrated);
     const titleReady = gameHydrated && statsHydrated;
-    const titleInteractions = useInteractionScope(() => {});
-    const titleScope = titleInteractions.capture();
     const chooseTitle = captureTitleSelection({ activeTitle, unlockedTitles }, () => {
         const game = useMobileGameStore.getState();
         const logs = useMobileStatsStore.getState();
@@ -105,7 +134,7 @@ export default function StatsScreen() {
                 equipmentCount: game.equipment.length,
             }))),
         };
-    }, () => titleReady && titleScope()
+    }, () => titleReady && isCurrentScreen()
         && useMobileGameStore.getState().hasHydrated
         && useMobileStatsStore.getState().hasHydrated, setActiveTitle);
     const achievementsCard = (
@@ -231,7 +260,7 @@ export default function StatsScreen() {
                         </ScrollView>
 
                         <View style={styles.dateControls}>
-                            <Pressable accessibilityRole="button" accessibilityLabel="統計の日付を選択" style={styles.dateButton} onPress={() => setDatePickerOpen(true)}>
+                            <Pressable ref={datePickerButton} accessibilityRole="button" accessibilityLabel="統計の日付を選択" style={styles.dateButton} onPress={openDatePicker}>
                                 <Text style={styles.dateButtonText}>日付を選択: {detailDate}</Text>
                             </Pressable>
                             <Pressable accessibilityRole="button" accessibilityLabel="前の日" accessibilityState={{ disabled: detailDate === dates[0] }} disabled={detailDate === dates[0]} style={[styles.dateButton, detailDate === dates[0] && styles.disabled]} onPress={() => selectDate(shiftDate(detailDate, -1))}><Text style={styles.dateButtonText}>前の日</Text></Pressable>
@@ -291,11 +320,16 @@ export default function StatsScreen() {
                     </Text>
                 </View>
             </ScrollView>
-            <Modal visible={datePickerOpen} animationType="none" onRequestClose={() => setDatePickerOpen(false)}>
-                <SafeAreaView style={styles.safeArea}>
+            <Modal visible={datePickerOpen} animationType="none" onRequestClose={dismissDatePicker}
+                onShow={() => focusDatePicker(false)} onDismiss={() => focusDatePicker(true)}>
+                <SafeAreaView style={styles.safeArea} accessibilityViewIsModal onAccessibilityEscape={dismissDatePicker}>
                     <View style={styles.pickerHeader}>
-                        <Text accessibilityRole="header" style={styles.sectionTitle}>統計の日付を選択</Text>
-                        <Pressable accessibilityRole="button" accessibilityLabel="日付選択を閉じる" style={styles.dateButton} onPress={() => setDatePickerOpen(false)}><Text style={styles.dateButtonText}>閉じる</Text></Pressable>
+                        <View ref={datePickerHeading} testID="stats-date-picker-heading" accessible accessibilityRole="header"
+                            onAccessibilityEscape={dismissDatePicker}>
+                            <Text style={styles.sectionTitle}>統計の日付を選択</Text>
+                        </View>
+                        <Pressable accessibilityRole="button" accessibilityLabel="日付選択を閉じる" style={styles.dateButton}
+                            onPress={dismissDatePicker} onAccessibilityEscape={dismissDatePicker}><Text style={styles.dateButtonText}>閉じる</Text></Pressable>
                     </View>
                     <ScrollView contentContainerStyle={styles.pickerList}>
                         {[...dates].reverse().map((date) => {
@@ -305,7 +339,8 @@ export default function StatsScreen() {
                                 <Pressable key={date} testID={`stats-date-${date}`} accessibilityRole="radio"
                                     accessibilityLabel={label} accessibilityState={{ selected }}
                                     style={[styles.dateButton, selected && styles.modeSegmentActive]}
-                                    onPress={() => { selectDate(date); setDatePickerOpen(false); }}
+                                    onPress={() => { if (closeDatePicker()) selectDate(date); }}
+                                    onAccessibilityEscape={dismissDatePicker}
                                 >
                                     <Text style={[styles.dateButtonText, selected && styles.modeTextActive]}>{label}</Text>
                                 </Pressable>
