@@ -1,13 +1,18 @@
-import { act, createElement, StrictMode, useEffect, type ReactNode } from 'react';
+import { act, createElement, StrictMode, useEffect, type ReactNode, type Ref } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { notifyLogin, notifyLogout } from '@life-quest/core/authLifecycle';
 import type { HabitDayActivity } from '@life-quest/core/stats';
+import { registerRootModal } from '../../apps/mobile/src/platform/rootModalPresence';
 const mocks = vi.hoisted(() => ({
     dimensions: { width: 402, fontScale: 1 },
     today: '2026-08-10', logs: { taskXpLog: {} as Record<string, number>, habitLog: {} as Record<string, HabitDayActivity>, hasHydrated: true },
     game: { character: { totalXp: 60 }, battle: { maxClearedStage: 0 }, battleProgress: { maxClearedStage: 0 }, equipment: [], hasHydrated: true },
     title: { activeTitle: null as string | null, setActiveTitle: vi.fn<(title: string | null) => void>() },
     press: new Map<string, () => void>(), styles: new Map<string, unknown>(), textProps: new Map<string, unknown>(), focused: true,
+    platform: 'ios', appState: 'active', accessibilityEvent: vi.fn(),
+    modal: {} as { onShow?: () => void; onDismiss?: () => void; onRequestClose?: () => void },
+    escape: new Map<string, () => void>(),
 }));
 vi.mock('../stores/useStatsStore', () => ({ useStatsStore: Object.assign(() => mocks.logs, { getState: () => mocks.logs }) }));
 vi.mock('../stores/useGameStore', () => ({ useGameStore: Object.assign((selector: (state: unknown) => unknown) => selector(mocks.game), { getState: () => mocks.game }) }));
@@ -22,14 +27,21 @@ vi.mock('expo-router', () => ({ useFocusEffect: (setup: () => void | (() => void
     const focused = mocks.focused; useEffect(() => focused ? setup() : undefined, [focused, setup]);
 } }));
 vi.mock('react-native', () => {
-    type Props = { children?: ReactNode; testID?: string; accessibilityLabel?: string; accessibilityRole?: string; accessibilityValue?: { now: number; max: number; text: string }; accessibilityState?: { selected: boolean }; disabled?: boolean; onPress?: () => void; style?: { flexDirection?: string }; visible?: boolean; numberOfLines?: number; accessibilityElementsHidden?: boolean; importantForAccessibility?: string };
-    const View = ({ children, testID, accessibilityRole, accessibilityLabel, accessibilityValue, style, accessibilityElementsHidden, importantForAccessibility }: Props) => createElement('div', { 'data-testid': testID, 'data-direction': style?.flexDirection, role: accessibilityRole, 'aria-label': accessibilityLabel, 'aria-valuenow': accessibilityValue?.now, 'aria-valuemax': accessibilityValue?.max, 'aria-valuetext': accessibilityValue?.text, 'aria-hidden': accessibilityElementsHidden, 'data-important-for-accessibility': importantForAccessibility }, children);
+    type Props = { children?: ReactNode; testID?: string; accessibilityLabel?: string; accessibilityRole?: string; accessibilityValue?: { now: number; max: number; text: string }; accessibilityState?: { selected: boolean }; disabled?: boolean; onPress?: () => void; style?: { flexDirection?: string }; visible?: boolean; numberOfLines?: number; accessibilityElementsHidden?: boolean; importantForAccessibility?: string; onAccessibilityEscape?: () => void; ref?: Ref<HTMLElement> } & typeof mocks.modal;
+    const View = ({ children, testID, accessibilityRole, accessibilityLabel, accessibilityValue, style, accessibilityElementsHidden, importantForAccessibility, ref }: Props) => createElement('div', { 'data-testid': testID, 'data-direction': style?.flexDirection, role: accessibilityRole, 'aria-label': accessibilityLabel, 'aria-valuenow': accessibilityValue?.now, 'aria-valuemax': accessibilityValue?.max, 'aria-valuetext': accessibilityValue?.text, 'aria-hidden': accessibilityElementsHidden, 'data-important-for-accessibility': importantForAccessibility, ref: ref as Ref<HTMLDivElement> }, children);
     return { View, ScrollView: View, useWindowDimensions: () => mocks.dimensions, StyleSheet: { create: <T,>(value: T) => value },
-        Modal: ({ visible, children }: Props) => visible ? createElement('div', { role: 'dialog' }, children) : null,
+        AccessibilityInfo: { sendAccessibilityEvent: mocks.accessibilityEvent },
+        AppState: { get currentState() { return mocks.appState; } },
+        Platform: { get OS() { return mocks.platform; } },
+        Modal: ({ visible, children, onShow, onDismiss, onRequestClose }: Props) => {
+            mocks.modal = { onShow, onDismiss, onRequestClose };
+            return visible ? createElement('div', { role: 'dialog' }, children) : null;
+        },
         Text: (props: Props) => { if (typeof props.children === 'string') mocks.textProps.set(props.children, props); return createElement('span', { 'data-testid': props.testID }, props.children); },
-        Pressable: ({ children, testID, accessibilityLabel, onPress, disabled, style, accessibilityState }: Props) => {
+        Pressable: ({ children, testID, accessibilityLabel, onPress, disabled, style, accessibilityState, onAccessibilityEscape, ref }: Props) => {
             if (accessibilityLabel) { mocks.press.set(accessibilityLabel, onPress!); mocks.styles.set(accessibilityLabel, style); }
-            return createElement('button', { 'data-testid': testID, 'aria-label': accessibilityLabel, 'aria-pressed': accessibilityState?.selected, disabled, onClick: onPress }, children);
+            if (accessibilityLabel && onAccessibilityEscape) mocks.escape.set(accessibilityLabel, onAccessibilityEscape);
+            return createElement('button', { 'data-testid': testID, 'aria-label': accessibilityLabel, 'aria-pressed': accessibilityState?.selected, disabled, onClick: onPress, ref: ref as Ref<HTMLButtonElement> }, children);
         },
     };
 });
@@ -45,6 +57,7 @@ const weekly = () => host.querySelector('[aria-label="直近7日間のXP"], [dat
 const best = () => host.querySelector('[aria-label="自己ベスト記録"], [data-testid="stats-best-card"]')!;
 beforeEach(() => {
     mocks.dimensions = { width: 402, fontScale: 1 };
+    mocks.platform = 'ios'; mocks.appState = 'active'; mocks.accessibilityEvent.mockClear(); mocks.escape.clear();
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); mocks.today = '2026-08-10'; mocks.focused = true; mocks.press.clear(); mocks.styles.clear();
     mocks.logs = { taskXpLog: { '2026-08-09': 20, '2026-08-10': 30, '2026-01-01': 999 }, habitLog: { '2026-08-10': { count: 2, allComplete: true } }, hasHydrated: true };
     mocks.game = { character: { totalXp: 60 }, battle: { maxClearedStage: 0 }, battleProgress: { maxClearedStage: 0 }, equipment: [], hasHydrated: true };
@@ -176,6 +189,49 @@ it('Nativeでは小さなセルを読み上げ順から除き、日付一覧で�
     expect(button('2026-08-10: 2個達成 (全達成!)').getAttribute('aria-label')).toBe('2026-08-10: 2個達成 (全達成!)');
     press('2026-08-10: 2個達成 (全達成!)');
     expect(detail()).toBe('2026-08-10: 2個達成 (全達成!)');
+});
+
+it.each(['escape', 'select'] as const)('iOSの日付一覧を開いて%sで閉じると、読み上げ位置を戻す', (action) => {
+    render(true);
+    const trigger = button('統計の日付を選択');
+    press('統計の日付を選択');
+    expect(mocks.accessibilityEvent).not.toHaveBeenCalled();
+    act(() => mocks.modal.onShow?.());
+    expect(mocks.accessibilityEvent).toHaveBeenNthCalledWith(1, host.querySelector('[data-testid="stats-date-picker-heading"]'), 'focus');
+
+    const date = '2026-08-09: 20 XP';
+    if (action === 'escape') act(() => mocks.escape.get(date)?.());
+    else press(date);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(detail()).toBe(action === 'escape' ? '2026-08-10: 30 XP' : date);
+    expect(mocks.accessibilityEvent).toHaveBeenCalledTimes(1);
+
+    act(() => mocks.modal.onDismiss?.());
+    act(() => mocks.modal.onDismiss?.());
+    expect(mocks.accessibilityEvent).toHaveBeenNthCalledWith(2, trigger, 'focus');
+    expect(mocks.accessibilityEvent).toHaveBeenCalledTimes(2);
+});
+
+it.each(['tab', 'background', 'overlay', 'account', 'android'] as const)('%sでは閉じた一覧から読み上げ位置を勝手に戻さない', async (kind) => {
+    if (kind === 'android') mocks.platform = 'android';
+    render(true);
+    press('統計の日付を選択');
+    act(() => mocks.modal.onShow?.());
+    if (kind === 'android') expect(mocks.accessibilityEvent).not.toHaveBeenCalled();
+    mocks.accessibilityEvent.mockClear();
+    const removeOverlay = kind === 'overlay' ? registerRootModal() : undefined;
+    try {
+        act(() => mocks.modal.onRequestClose?.());
+        if (kind === 'tab') { mocks.focused = false; render(true); }
+        if (kind === 'background') mocks.appState = 'background';
+        if (kind === 'account') await act(() => notifyLogin('new-account'));
+        act(() => mocks.modal.onDismiss?.());
+        expect(host.querySelector('[role="dialog"]')).toBeNull();
+        expect(mocks.accessibilityEvent).not.toHaveBeenCalled();
+    } finally {
+        removeOverlay?.();
+        if (kind === 'account') await act(() => notifyLogout());
+    }
 });
 
 it.each([
