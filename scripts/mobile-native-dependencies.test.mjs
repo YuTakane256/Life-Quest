@@ -84,6 +84,10 @@ describe('mobile dependency compatibility', () => {
     it('uses the same icon release range on Web and Mobile', () => {
         expect(mobile.dependencies['lucide-react-native']).toBe(root.dependencies['lucide-react']);
     });
+
+    it('resolves the native icon package from both mobile and root test mocks', () => {
+        expect(mobileRequire.resolve('lucide-react-native')).toBe(require.resolve('lucide-react-native'));
+    });
 });
 
 describe('Expo module compatibility guard regressions', () => {
