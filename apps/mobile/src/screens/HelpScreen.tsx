@@ -1,6 +1,9 @@
 import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
+    AccessibilityInfo,
+    AppState,
     Keyboard,
+    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -13,9 +16,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { filterHelpSections, HELP_SECTIONS } from '@life-quest/core/help';
+import { captureAuthSessionGuard } from '@life-quest/core/authLifecycle';
 import type { ThemePalette } from '@life-quest/core/designTokens';
 import { usePalette } from '../theme/usePalette';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { hasVisibleRootModal } from '../platform/rootModalPresence';
 
 export default function HelpScreen() {
     const [searchQuery, setSearchQuery] = useState('');
@@ -23,6 +28,7 @@ export default function HelpScreen() {
     const contentRef = useRef<ComponentRef<typeof View>>(null);
     const searchRef = useRef<ComponentRef<typeof TextInput>>(null);
     const sections = useRef(new Map<string, ComponentRef<typeof View>>());
+    const headings = useRef(new Map<string, ComponentRef<typeof Text>>());
     const navigation = useRef({ active: false, generation: 0, layout: '' });
     const { width, height, fontScale } = useWindowDimensions();
     const layout = `${width}:${height}:${fontScale}`;
@@ -43,16 +49,38 @@ export default function HelpScreen() {
 
     const handleSectionJump = (sectionId: string) => {
         if (!navigation.current.active || !filteredSections.some((section) => section.id === sectionId)) return;
-        const section = sections.current.get(sectionId); const content = contentRef.current;
-        if (!section || !content) return;
+        const section = sections.current.get(sectionId);
+        const content = contentRef.current;
+        const scrollView = scrollRef.current;
+        const heading = headings.current.get(sectionId);
+        if (!section || !content || !scrollView) return;
         const generation = ++navigation.current.generation;
+        const isCurrentSession = captureAuthSessionGuard();
+        const isCurrent = () => navigation.current.active && navigation.current.generation === generation
+            && navigation.current.layout === layout && sections.current.get(sectionId) === section
+            && contentRef.current === content && scrollRef.current === scrollView && isCurrentSession()
+            && AppState.currentState === 'active' && !hasVisibleRootModal();
         Keyboard.dismiss();
-        // Measure against scroll content, not the nested list's cached local y.
-        section.measureLayout(content, (_x, y) => {
-            if (!navigation.current.active || navigation.current.generation !== generation || navigation.current.layout !== layout
-                || sections.current.get(sectionId) !== section || contentRef.current !== content || !Number.isFinite(y)) return;
-            scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: !reducedMotion });
-        }, () => {});
+        const jump = (moveAccessibilityFocus: boolean) => {
+            if (!isCurrent()) return;
+            // 計測はスクロール全体のコンテンツからの相対位置を使う。
+            section.measureLayout(content, (_x, y) => {
+                if (!isCurrent() || !Number.isFinite(y)) return;
+                scrollView.scrollTo({ y: Math.max(0, y - 8), animated: !reducedMotion && !moveAccessibilityFocus });
+                if (moveAccessibilityFocus && heading) {
+                    requestAnimationFrame(() => {
+                        if (isCurrent() && headings.current.get(sectionId) === heading) {
+                            AccessibilityInfo.sendAccessibilityEvent(heading, 'focus');
+                        }
+                    });
+                }
+            }, () => {});
+        };
+        if (Platform.OS === 'ios') {
+            void AccessibilityInfo.isScreenReaderEnabled().then(jump, () => jump(false));
+        } else {
+            jump(false);
+        }
     };
     const changeSearch = (value: string) => { navigation.current.generation++; setSearchQuery(value); };
     const clearSearch = () => { changeSearch(''); searchRef.current?.focus(); };
@@ -134,7 +162,11 @@ export default function HelpScreen() {
                                 testID={`help-section-${section.id}`}
                                 style={styles.card}
                             >
-                                <Text accessibilityRole="header" accessibilityLabel={section.title} style={styles.sectionTitle}>
+                                <Text
+                                    ref={(node) => { if (node) headings.current.set(section.id, node); else headings.current.delete(section.id); }}
+                                    testID={`help-heading-${section.id}`}
+                                    accessible accessibilityRole="header" accessibilityLabel={section.title} style={styles.sectionTitle}
+                                >
                                     <Text style={styles.sectionIcon}>{section.icon}</Text> {section.title}
                                 </Text>
                                 <View style={styles.itemList}>
