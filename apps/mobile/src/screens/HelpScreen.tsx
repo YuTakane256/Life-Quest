@@ -28,7 +28,7 @@ export default function HelpScreen() {
     const contentRef = useRef<ComponentRef<typeof View>>(null);
     const searchRef = useRef<ComponentRef<typeof TextInput>>(null);
     const sections = useRef(new Map<string, ComponentRef<typeof View>>());
-    const headings = useRef(new Map<string, ComponentRef<typeof Text>>());
+    const headings = useRef(new Map<string, ComponentRef<typeof View>>());
     const navigation = useRef({ active: false, generation: 0, layout: '' });
     const { width, height, fontScale } = useWindowDimensions();
     const layout = `${width}:${height}:${fontScale}`;
@@ -162,13 +162,18 @@ export default function HelpScreen() {
                                 testID={`help-section-${section.id}`}
                                 style={styles.card}
                             >
-                                <Text
+                                <View
                                     ref={(node) => { if (node) headings.current.set(section.id, node); else headings.current.delete(section.id); }}
                                     testID={`help-heading-${section.id}`}
-                                    accessible accessibilityRole="header" accessibilityLabel={section.title} style={styles.sectionTitle}
+                                    collapsable={false} accessible accessibilityRole="header" accessibilityLabel={section.title}
                                 >
-                                    <Text style={styles.sectionIcon}>{section.icon}</Text> {section.title}
-                                </Text>
+                                    <Text
+                                        accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+                                        style={styles.sectionTitle}
+                                    >
+                                        <Text style={styles.sectionIcon}>{section.icon}</Text> {section.title}
+                                    </Text>
+                                </View>
                                 <View style={styles.itemList}>
                                     {section.items.map((item) => (
                                         <View key={item} style={styles.itemRow}>

@@ -1,6 +1,8 @@
 import { act, createElement, StrictMode, useEffect, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { notifyLogin, notifyLogout } from '@life-quest/core/authLifecycle';
+import { registerRootModal } from '../platform/rootModalPresence';
 
 type Measured = (x: number, y: number, width: number, height: number) => void;
 const mocks = vi.hoisted(() => ({
@@ -16,17 +18,12 @@ vi.mock('react-native', async () => {
     const { createElement: element, forwardRef, useImperativeHandle, useMemo } = await import('react');
     type Props = { children?: ReactNode; testID?: string; style?: Record<string, unknown>; accessibilityLabel?: string; accessibilityRole?: string;
         onPress?: () => void; value?: string; onChangeText?: (text: string) => void; onSubmitEditing?: () => void; onScrollBeginDrag?: () => void };
-    const View = forwardRef(({ children, testID, style }: Props, ref) => {
+    const View = forwardRef(({ children, testID, style, accessibilityRole, accessibilityLabel }: Props, ref) => {
         const node = useMemo(() => ({ id: testID ?? 'view', measureLayout: (relative: { id: string }, success: Measured, failure: () => void) => mocks.measure(testID!, relative, success, failure) }), [testID]);
         useImperativeHandle(ref, () => node, [node]); if (testID) mocks.styles.set(testID, style!);
-        return element('div', { 'data-testid': testID }, children);
+        return element('div', { 'data-testid': testID, role: accessibilityRole === 'header' ? 'heading' : undefined, 'aria-label': accessibilityLabel }, children);
     });
-    const Text = forwardRef(({ children, testID, accessibilityRole, accessibilityLabel }: Props, ref) => {
-        const node = useMemo(() => ({ id: testID }), [testID]);
-        useImperativeHandle(ref, () => node, [node]);
-        return element('span', { role: accessibilityRole === 'header' ? 'heading' : undefined, 'aria-label': accessibilityLabel }, children);
-    });
-    return { View, Text,
+    return { View, Text: ({ children, accessibilityRole, accessibilityLabel }: Props) => element('span', { role: accessibilityRole === 'header' ? 'heading' : undefined, 'aria-label': accessibilityLabel }, children),
         AccessibilityInfo: { isScreenReaderEnabled: mocks.screenReader, sendAccessibilityEvent: mocks.accessibilityEvent },
         Platform: { get OS() { return mocks.platform; } }, AppState: { get currentState() { return mocks.appState; } },
         Pressable: ({ children, onPress, accessibilityLabel, style }: Props) => { mocks.press.set(accessibilityLabel!, onPress!); if (style && typeof style !== 'function') mocks.styles.set(accessibilityLabel!, style); return element('button', { onClick: onPress, 'aria-label': accessibilityLabel }, children); },
@@ -79,8 +76,9 @@ describe('Mobileヘルプの検索・移動と文字拡大', () => {
         await act(async () => { mocks.press.get('通知へ移動する')!(); });
         expect(mocks.scroll).toHaveBeenCalledWith({ y: 412, animated: false });
         expect(mocks.accessibilityEvent).not.toHaveBeenCalled();
+        expect(host.querySelector('[data-testid="help-heading-notifications"][role="heading"]')?.getAttribute('aria-label')).toBe('通知');
         act(() => mocks.frames.shift()!(0));
-        expect(mocks.accessibilityEvent).toHaveBeenCalledExactlyOnceWith({ id: 'help-heading-notifications' }, 'focus');
+        expect(mocks.accessibilityEvent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'help-heading-notifications' }), 'focus');
     });
     it.each(['off', 'failed'])('読み上げの確認結果が%sの場合も通常の目次移動が使える', async (condition) => {
         mocks.platform = 'ios';
@@ -101,17 +99,24 @@ describe('Mobileヘルプの検索・移動と文字拡大', () => {
         expect(mocks.scroll).toHaveBeenCalledTimes(1);
         expect(mocks.frames).toHaveLength(1);
         act(() => mocks.frames.shift()!(0));
-        expect(mocks.accessibilityEvent).toHaveBeenCalledExactlyOnceWith({ id: 'help-heading-tasks' }, 'focus');
+        expect(mocks.accessibilityEvent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'help-heading-tasks' }), 'focus');
     });
-    it.each(['query', 'blur', 'background'])('VoiceOverの移動待ちに%sが起きたら古い見出しへフォーカスを移さない', async (kind) => {
+    it.each(['query', 'blur', 'background', 'overlay', 'account'])('VoiceOverの移動待ちに%sが起きたら古い見出しへフォーカスを移さない', async (kind) => {
         mocks.platform = 'ios'; mocks.screenReader.mockResolvedValue(true);
         render();
         await act(async () => { mocks.press.get('通知へ移動する')!(); });
         if (kind === 'query') query('習慣');
         if (kind === 'blur') act(() => mocks.blur());
         if (kind === 'background') mocks.appState = 'background';
-        act(() => mocks.frames.shift()!(0));
-        expect(mocks.accessibilityEvent).not.toHaveBeenCalled();
+        const removeOverlay = kind === 'overlay' ? registerRootModal() : undefined;
+        try {
+            if (kind === 'account') await act(() => notifyLogin('new-account'));
+            act(() => mocks.frames.shift()!(0));
+            expect(mocks.accessibilityEvent).not.toHaveBeenCalled();
+        } finally {
+            removeOverlay?.();
+            if (kind === 'account') await act(() => notifyLogout());
+        }
     });
     it.each(['query', 'query-ABA', 'next-jump', 'resize', 'font-size', 'blur', 'unmount', 'drag'])('%s後は遅い計測を適用しない', (kind) => {
         let done!: Measured; mocks.measure.mockImplementation((_id, _relative, success) => { done = success; }); render(); press('通知へ移動する'); const old = done;
